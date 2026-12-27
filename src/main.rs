@@ -86,10 +86,18 @@ fn firewall_port(config: &config::Config, explicit: Option<u16>) -> u16 {
     let Ok(conn) = rusqlite::Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY) else {
         return config_port;
     };
-    conn.query_row("SELECT value FROM app_settings WHERE key = 'port'", [], |row| row.get::<_, String>(0))
+    let saved_port = conn
+        .query_row("SELECT value FROM app_settings WHERE key = 'port'", [], |row| row.get::<_, String>(0))
         .ok()
-        .and_then(|value| value.parse().ok())
-        .unwrap_or(config_port)
+        .and_then(|value| value.parse().ok());
+    let seen_bind = conn
+        .query_row(
+            "SELECT value FROM app_settings WHERE key = 'config_bind_addr'",
+            [],
+            |row| row.get::<_, String>(0),
+        )
+        .ok();
+    db::settings::port_for_config(saved_port, seen_bind.as_deref(), &config.server.bind_addr)
 }
 
 fn usage_error(message: &str) -> ExitCode {
@@ -122,7 +130,13 @@ async fn run(args: Args) -> Result<(), String> {
     let mut runtime = db
         .call_sync(|c| db::settings::load(c, &config, &secrets))
         .map_err(|e| format!("cannot load saved settings: {e}"))?;
+    let bind_from_config = db
+        .call_sync(|c| db::settings::sync_config_bind(c, &mut runtime, &config, locks))
+        .map_err(|e| format!("cannot apply the config bind address: {e}"))?;
     db::settings::apply_env_locks(&mut runtime, &config, locks);
+    if bind_from_config {
+        tracing::info!(bind = %runtime.bind_addr(), "using the bind address from the config file");
+    }
     if !locks.redirect
         && crate::mdns::lan_enabled(&runtime.bind_host)
         && db::settings::loopback_redirect(&runtime.anilist.redirect_uri)
@@ -299,7 +313,7 @@ async fn bind_listener(addr: std::net::SocketAddr) -> Result<tokio::net::TcpList
         }
     }
     Err(format!(
-        "cannot listen on {addr}: {}",
+        "cannot listen on {addr}: {}. That port is already in use. Change bind_addr in config.toml, for example to 0.0.0.0:8090, then start Media-Svc again.",
         last.map(|e| e.to_string()).unwrap_or_else(|| "address is still in use".into())
     ))
 }

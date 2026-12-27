@@ -71,7 +71,29 @@ chmod +x media-svc
 ./media-svc
 ```
 
-Then open `http://127.0.0.1:8080` in a browser on the same machine. Follow the wizard and you will be up and running in minutes.
+Then open `http://127.0.0.1:8080` in a browser on the same machine, or the port from `config.toml` if you changed it. Follow the wizard and you will be up and running in minutes.
+
+### If port 8080 is already used
+
+Media-Svc starts on port 8080. If another program on that computer is already using 8080, Media-Svc stops and the setup page does not open. Change the port in a file, then restart Media-Svc.
+
+1. Stop Media-Svc.
+   - Windows: close the Media-Svc window, or press **Ctrl+C** in that window.
+   - Linux: press **Ctrl+C** in the terminal that started it.
+   - Docker: in the project folder, run `docker compose -f deploy/docker-compose.yml stop`.
+2. Open `config.toml` in the same folder as the program.
+3. Under `[server]`, change the port in `bind_addr`. For example, use `0.0.0.0:8090` instead of `0.0.0.0:8080`.
+4. Save the file.
+5. If this install uses Docker, also change `deploy/docker-compose.yml` from `"8080:8080"` to the same new port on both sides, for example `"8090:8090"`.
+6. Start Media-Svc again.
+   - Windows: start `media-svc.exe` again and leave that window open.
+   - Linux: run `./media-svc` again.
+   - Docker: run `docker compose -f deploy/docker-compose.yml up -d`.
+7. Open Media-Svc on the new port, for example `http://127.0.0.1:8090`.
+
+The **Restart Media-Svc** button in setup or Settings only works while the page is open. If 8080 is busy and the page will not open, stop and start the program yourself after saving `config.toml`.
+
+If AniList was already connected, open the AniList developer app and change the return address so it uses the new port. Then copy that same address in Media-Svc if setup or Settings shows the old one.
 
 ### If Windows warns you
 
@@ -87,7 +109,7 @@ On Windows, open a terminal and run `ipconfig`. Use the IPv4 address, for exampl
 
 On Linux or a Raspberry Pi, run `hostname -I` and use the first address.
 
-Then open `http://THAT-IP:8080` in a browser, for example `http://192.168.1.20:8080`.
+Then open `http://THAT-IP:8080` in a browser, for example `http://192.168.1.20:8080`. Use the port from `config.toml` if you changed it.
 
 The first visit opens a welcome page. Press **Let's get started**.
 
@@ -221,7 +243,7 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now media-svc
 ```
 
-After that, the website is on port 8080, and the saved data lives in `/var/lib/media-svc`.
+After that, the website is on port 8080, or the port in `/etc/media-svc/config.toml`, and the saved data lives in `/var/lib/media-svc`. To change the port later, edit `/etc/media-svc/config.toml`, then run `sudo systemctl restart media-svc`.
 
 ## More technical details
 

@@ -64,6 +64,63 @@ pub fn load(c: &Connection, config: &Config, key: &SecretsKey) -> Result<Runtime
     Ok(settings)
 }
 
+/// A changed `bind_addr` in the config file replaces the saved port and bind host.
+/// The first start after this marker exists only records the current file value,
+/// so an older install keeps the port chosen in setup.
+pub fn sync_config_bind(
+    c: &Connection,
+    settings: &mut RuntimeSettings,
+    config: &Config,
+    locks: EnvLocks,
+) -> Result<bool> {
+    let current = config.server.bind_addr.trim();
+    let Some(previous) = get(c, "config_bind_addr")? else {
+        put(c, "config_bind_addr", current)?;
+        return Ok(false);
+    };
+    if previous == current {
+        return Ok(false);
+    }
+    put(c, "config_bind_addr", current)?;
+    if locks.bind {
+        return Ok(false);
+    }
+    let (host, port) = split_bind(current);
+    let port_changed = port != settings.port;
+    settings.bind_host = host.clone();
+    settings.port = port;
+    put(c, "bind_host", &host)?;
+    put(c, "port", &port.to_string())?;
+    if port_changed && !locks.redirect {
+        let redirect = redirect_with_port(&settings.anilist.redirect_uri, port);
+        if redirect != settings.anilist.redirect_uri {
+            save_redirect(c, &redirect)?;
+            settings.anilist.redirect_uri = redirect;
+        }
+    }
+    Ok(true)
+}
+
+/// Port used when opening the firewall before the server starts.
+pub fn port_for_config(saved_port: Option<u16>, seen_bind: Option<&str>, config_bind: &str) -> u16 {
+    let (_, config_port) = split_bind(config_bind);
+    match (saved_port, seen_bind) {
+        (Some(_), Some(seen)) if seen != config_bind.trim() => config_port,
+        (Some(port), _) => port,
+        (None, _) => config_port,
+    }
+}
+
+fn redirect_with_port(uri: &str, port: u16) -> String {
+    let Ok(mut url) = reqwest::Url::parse(uri) else {
+        return uri.to_owned();
+    };
+    if url.set_port(Some(port)).is_err() {
+        return uri.to_owned();
+    }
+    url.to_string()
+}
+
 /// Environment overrides stay in force even when SQLite has a saved value.
 pub fn apply_env_locks(settings: &mut RuntimeSettings, config: &Config, locks: EnvLocks) {
     if locks.bind {
@@ -187,6 +244,73 @@ mod tests {
         assert!(loopback_redirect("http://localhost:8080/auth/anilist/callback"));
         assert!(!loopback_redirect("http://172.16.5.135:8080/auth/anilist/callback"));
         assert!(!loopback_redirect("http://jacksmedia.local:8080/auth/anilist/callback"));
+    }
+
+    fn settings_on(port: u16) -> RuntimeSettings {
+        RuntimeSettings {
+            onboarding_complete: true,
+            instance_name: "LivingRoom".into(),
+            bind_host: "0.0.0.0".into(),
+            port,
+            anilist: crate::config::AniListConfig::default(),
+            sync_threshold: 0.8,
+        }
+    }
+
+    #[test]
+    fn first_config_marker_keeps_the_saved_port() {
+        let c = crate::db::test_conn();
+        let config = Config::parse("[server]\nbind_addr = '0.0.0.0:8080'", |_| None).unwrap();
+        let mut settings = settings_on(8090);
+        settings.anilist.redirect_uri = "http://192.168.1.20:8090/auth/anilist/callback".into();
+        assert!(!sync_config_bind(&c, &mut settings, &config, EnvLocks::default()).unwrap());
+        assert_eq!(settings.port, 8090);
+        assert_eq!(
+            get(&c, "config_bind_addr").unwrap().as_deref(),
+            Some("0.0.0.0:8080")
+        );
+    }
+
+    #[test]
+    fn changed_config_port_replaces_the_saved_port() {
+        let c = crate::db::test_conn();
+        put(&c, "config_bind_addr", "0.0.0.0:8080").unwrap();
+        put(&c, "port", "8080").unwrap();
+        put(&c, "bind_host", "0.0.0.0").unwrap();
+        let config = Config::parse("[server]\nbind_addr = '0.0.0.0:8090'", |_| None).unwrap();
+        let mut settings = settings_on(8080);
+        settings.anilist.redirect_uri = "http://192.168.1.20:8080/auth/anilist/callback".into();
+        assert!(sync_config_bind(&c, &mut settings, &config, EnvLocks::default()).unwrap());
+        assert_eq!(settings.port, 8090);
+        assert_eq!(settings.bind_host, "0.0.0.0");
+        assert_eq!(
+            settings.anilist.redirect_uri,
+            "http://192.168.1.20:8090/auth/anilist/callback"
+        );
+        assert_eq!(get(&c, "port").unwrap().as_deref(), Some("8090"));
+    }
+
+    #[test]
+    fn unchanged_config_keeps_a_port_saved_in_setup() {
+        let c = crate::db::test_conn();
+        put(&c, "config_bind_addr", "0.0.0.0:8080").unwrap();
+        let config = Config::parse("[server]\nbind_addr = '0.0.0.0:8080'", |_| None).unwrap();
+        let mut settings = settings_on(8090);
+        assert!(!sync_config_bind(&c, &mut settings, &config, EnvLocks::default()).unwrap());
+        assert_eq!(settings.port, 8090);
+    }
+
+    #[test]
+    fn firewall_port_follows_a_changed_config_file() {
+        assert_eq!(port_for_config(Some(8080), None, "0.0.0.0:8090"), 8080);
+        assert_eq!(
+            port_for_config(Some(8080), Some("0.0.0.0:8080"), "0.0.0.0:8090"),
+            8090
+        );
+        assert_eq!(
+            port_for_config(Some(8090), Some("0.0.0.0:8080"), "0.0.0.0:8080"),
+            8090
+        );
     }
 }
 

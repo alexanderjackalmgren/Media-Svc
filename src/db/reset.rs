@@ -57,7 +57,7 @@ pub fn factory_reset(c: &mut Connection) -> Result<()> {
 
 fn keep_network(c: &Connection) -> Result<Vec<(&'static str, String)>> {
     let mut kept = Vec::new();
-    for key in ["instance_name", "bind_host", "port", "anilist_redirect_uri"] {
+    for key in ["instance_name", "bind_host", "port", "anilist_redirect_uri", "config_bind_addr"] {
         if let Some(value) = c
             .query_row("SELECT value FROM app_settings WHERE key = ?1", [key], |r| r.get::<_, String>(0))
             .optional()?

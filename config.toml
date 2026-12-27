@@ -5,6 +5,8 @@
 catalog_api_base = "https://anikotoapi.site"
 
 [server]
+# Change the port here if 8080 is already used, for example 0.0.0.0:8090.
+# Stop Media-Svc, save this file, and start it again.
 bind_addr = "0.0.0.0:8080"
 data_dir = "./data"
 

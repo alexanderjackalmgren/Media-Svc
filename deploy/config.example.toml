@@ -3,6 +3,7 @@
 #   MEDIA_SVC_ANILIST_CLIENT_SECRET, MEDIA_SVC_ANILIST_REDIRECT_URI
 
 [server]
+# Change the port here if 8080 is already used, for example 0.0.0.0:8090.
 bind_addr = "0.0.0.0:8080"
 data_dir = "./data"
 
