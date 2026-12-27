@@ -1,14 +1,20 @@
 //! Open inbound LAN access for the website port and mDNS discovery.
 
 use std::{
-    path::{Path, PathBuf},
+    path::Path,
     process::Command,
 };
 
+#[cfg(windows)]
+use std::path::PathBuf;
+
 use tracing::{info, warn};
 
+#[cfg(windows)]
 const RULE: &str = "Media-Svc";
+#[cfg(windows)]
 const DISCOVERY_RULE: &str = "Media-Svc discovery";
+#[cfg(windows)]
 const MDNS_PORT: u16 = 5353;
 
 pub fn ensure_lan_access(port: u16) {
@@ -104,6 +110,7 @@ fn request_elevation(port: u16) -> Result<(), String> {
     }
 }
 
+#[cfg(windows)]
 fn program_path() -> Result<PathBuf, String> {
     std::env::current_exe().map_err(|e| format!("cannot find the Media-Svc program: {e}"))
 }
@@ -357,7 +364,7 @@ fn run_checked(program: &str, args: &[&str]) -> Result<(), String> {
     command_text(program, args).map(|_| ())
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
 
