@@ -70,17 +70,30 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: dist
       - name: Prepare release files
         run: |
-          mkdir -p release
+          sudo apt-get update && sudo apt-get install -y zip
+          mkdir -p release/pack/windows release/pack/linux-amd64 release/pack/linux-arm64
           cp dist/media-svc-linux-amd64/media-svc release/media-svc-linux-amd64
           cp dist/media-svc-windows-amd64/media-svc.exe release/media-svc-windows-amd64.exe
           cp dist/media-svc-linux-arm64/media-svc release/media-svc-linux-arm64
+          cp config.toml release/config.toml
           chmod +x release/media-svc-linux-amd64 release/media-svc-linux-arm64
-          (cd release && sha256sum media-svc-linux-amd64 media-svc-windows-amd64.exe media-svc-linux-arm64 > SHA256SUMS)
+          cp release/media-svc-windows-amd64.exe release/pack/windows/media-svc.exe
+          cp config.toml release/pack/windows/config.toml
+          cp release/media-svc-linux-amd64 release/pack/linux-amd64/media-svc
+          cp config.toml release/pack/linux-amd64/config.toml
+          cp release/media-svc-linux-arm64 release/pack/linux-arm64/media-svc
+          cp config.toml release/pack/linux-arm64/config.toml
+          (cd release/pack/windows && zip -X ../../media-svc-windows-amd64.zip media-svc.exe config.toml)
+          (cd release/pack/linux-amd64 && zip -X ../../media-svc-linux-amd64.zip media-svc config.toml)
+          (cd release/pack/linux-arm64 && zip -X ../../media-svc-linux-arm64.zip media-svc config.toml)
+          rm -rf release/pack
+          (cd release && sha256sum media-svc-linux-amd64 media-svc-windows-amd64.exe media-svc-linux-arm64 config.toml media-svc-linux-amd64.zip media-svc-windows-amd64.zip media-svc-linux-arm64.zip > SHA256SUMS)
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -90,5 +103,5 @@ jobs:
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" release/* --clobber
           else
-            gh release create "$tag" release/* --title "$tag" --notes "Media-Svc build ${GITHUB_SHA}" --latest
+            gh release create "$tag" release/* --title "$tag" --notes "Media-Svc build ${GITHUB_SHA}. Download the zip for your computer. It includes the program and config.toml." --latest
           fi

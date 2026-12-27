@@ -33,7 +33,7 @@
 - `GET /auth/anilist/start` & `GET /auth/anilist/callback` — Link AniList to the signed-in local user with the server client ID and secret. The callback stores the access token, loads `Viewer { id name }`, and caches that user's anime list. AniList passwords are entered on AniList and are never stored.
 
 ## `config.toml`
-The committed `config.toml` carries catalog and provider URLs. AniList `client_id` and `client_secret` stay empty in the file. Onboarding saves the client secret in the local database, encrypted with `data/secrets.key`. Access tokens and authenticator keys are stored the same way. `deploy/config.example.toml` remains a placeholder template.
+The committed `config.toml` carries catalog and provider URLs. AniList `client_id` and `client_secret` stay empty in the file. Onboarding saves the client secret in the local database, encrypted with `data/secrets.key`. Access tokens and authenticator keys are stored the same way. GitHub release zips include this same `config.toml` next to the program, so a downloaded install can find video sources. `deploy/config.example.toml` remains a placeholder template.
 
 ## `config.example.toml`
 ```toml
