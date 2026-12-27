@@ -15,7 +15,7 @@ One program is enough. You do not need a separate database or a second website.
 - Get a notice when a show you watch has a new episode
 - Let more than one person use the same Media-Svc, each with their own AniList account
 - Optionally lock a profile with a PIN, and use an authenticator app if you want a way back in
-- Open Media-Svc from other devices at home, and optionally from away with Tailscale
+- Open Media-Svc from other devices at home, and from away with Tailscale
 - Check for a newer Media-Svc build from the app itself
 
 ## What you need
@@ -117,13 +117,13 @@ Several people can share one Media-Svc. Each person connects their own AniList a
 
 ## Watch when you are away from home
 
-Tailscale is optional. It lets a phone or laptop reach your home Media-Svc from another network, without opening Media-Svc to the whole internet.
+Watching from away needs Tailscale. It lets a phone or laptop reach your home Media-Svc from another network, without opening Media-Svc to the whole internet. Play through Media-Svc can carry the video after that. It still needs Tailscale, because the phone or laptop must reach the home machine first.
 
 1. Install Tailscale on the home machine that runs Media-Svc.
 2. Install Tailscale on the phone or laptop you will watch from, and sign in to the same Tailscale account.
 3. Open the Tailscale address of the home machine, usually something like `http://100.x.x.x:8080`.
 
-Opening the Media-Svc page from away is only the first step. With normal watching, the video still loads from the video site on the device in your hand. If that network blocks video sites, turn on **Play through Media-Svc** in Settings. Your browser then only needs to reach Media-Svc, and the home machine carries the video. That uses more of the home connection.
+Opening the Media-Svc page from away is only the first step. With normal watching, the video still loads from the video site on the device in your hand. If that network blocks video sites, turn on **Play through Media-Svc** in Settings. Your browser then only needs to reach Media-Svc over Tailscale, and the home machine carries the video. That uses more of the home connection.
 
 ## Which machine should run it?
 
@@ -148,7 +148,7 @@ Tiny camera boards with 64 MB of memory, such as the Luckfox Pico Mini and Pico 
 
 **Normal watching** is the default. Media-Svc shows your library and starts the episode. Your phone, TV, or computer then loads the video from the video site. The home machine stays lightly loaded. This is the right default for a small Pi.
 
-**Play through Media-Svc** is a switch in Settings. It starts off. Turn it on when a network blocks video sites, for example some public Wi-Fi or some connections from outside the house. With the switch on, the home machine downloads the video and sends it to your browser. A Pi 4 or Pi 5, ideally plugged in with a network cable, is the better choice for that, especially if more than one person watches at once.
+**Play through Media-Svc** is a switch in Settings. It starts off. Turn it on when a network blocks video sites, for example some public Wi-Fi or some connections from outside the house. With the switch on, the home machine downloads the video and sends it to your browser. At home, the browser only needs to reach Media-Svc on the same Wi-Fi. Away from home, Tailscale is necessary, because the phone or laptop must reach the home machine before Media-Svc can send the video. A Pi 4 or Pi 5, ideally plugged in with a network cable, is the better choice for that, especially if more than one person watches at once.
 
 ## Files to keep
 
