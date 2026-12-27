@@ -1527,6 +1527,7 @@ async function enterApp() {
   setAppNav(true);
   render();
   loadNotifications();
+  checkForUpdateBanner();
   if (me?.anilist?.expired) {
     notice("This AniList connection expired. Open Settings to link it again.", true);
   } else if (me?.anilist && (library.library_source !== "anilist"
@@ -1647,9 +1648,11 @@ function updateSetupUrls() {
   const port = Number($("setup-port").value) || 8080;
   const lan = $("setup-lan").checked;
   $("setup-local-url").textContent = `http://127.0.0.1:${port}`;
+  const shortUrl = lan ? `http://${instanceSlug($("setup-name").value)}:${port}` : "";
   const lanUrls = (setup?.lan_urls || []).map((url) => url.replace(/:\d+$/, `:${port}`));
-  $("setup-lan-url").textContent = lan ? (lanUrls[0] || "LAN name unavailable") : "Turn on network access to share a LAN name";
+  $("setup-lan-url").textContent = lan ? shortUrl : "Turn on network access to share a LAN name";
   $("setup-lan-ip").textContent = lan ? (lanUrls[1] || "LAN address unavailable") : "Turn on network access to share a LAN address";
+  showLanFallback("setup-lan-fallback", lan, shortUrl, port);
   $("setup-copy-lan").hidden = !lan;
   $("setup-copy-lan-ip").hidden = !lan;
   $("setup-restart").hidden = !(setup && (port !== setup.listen_port || lan !== (setup.listen_host === "0.0.0.0")));
@@ -1723,6 +1726,73 @@ async function openSettings() {
   $("settings-totp-code").value = "";
   $("settings-error").textContent = "";
   renderSettingsNetwork(users);
+  loadUpdateStatus();
+}
+
+async function loadUpdateStatus() {
+  try {
+    const info = await api("/api/update");
+    renderUpdateStatus(info);
+  } catch (e) {
+    $("settings-update-status").textContent = e.message;
+  }
+}
+
+function renderUpdateStatus(info) {
+  $("settings-update-current").textContent = `Current version ${info?.version || ""}.`;
+  if (info?.docker) {
+    $("settings-update-status").textContent = "This Media-Svc is running in Docker. Update the Docker image to get a newer build.";
+    $("settings-install-update").hidden = true;
+    showUpdateBanner(false);
+    return;
+  }
+  $("settings-update-status").textContent = info?.message || "Check for a newer Media-Svc build.";
+  $("settings-install-update").hidden = !info?.update_available;
+  showUpdateBanner(!!info?.update_available);
+}
+
+function showUpdateBanner(visible) {
+  $("update-banner").hidden = !visible;
+}
+
+async function checkForUpdateBanner() {
+  try {
+    const info = await api("/api/update/check", { method: "POST" });
+    showUpdateBanner(!!info?.update_available && !info?.docker);
+  } catch {
+    showUpdateBanner(false);
+  }
+}
+
+async function installUpdate(statusId) {
+  const status = statusId ? $(statusId) : null;
+  if (status) status.textContent = "Downloading the update…";
+  $("update-now").disabled = true;
+  $("settings-install-update").disabled = true;
+  try {
+    const result = await api("/api/update/install", { method: "POST" });
+    if (status) status.textContent = result.message || "Media-Svc is restarting.";
+    $("update-banner").querySelector("p").textContent = result.message || "Media-Svc is restarting.";
+    for (let attempt = 0; attempt < 30; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      try {
+        const response = await fetch("/healthz");
+        if (response.ok) {
+          location.reload();
+          return;
+        }
+      } catch {
+        // The restart drops the connection until the new build is listening.
+      }
+    }
+    notice("Media-Svc did not come back after the update. Start it again.", true);
+  } catch (e) {
+    if (status) status.textContent = "";
+    notice(e.message, true);
+  } finally {
+    $("update-now").disabled = false;
+    $("settings-install-update").disabled = false;
+  }
 }
 
 function renderSettingsNetwork(info) {
@@ -1730,9 +1800,40 @@ function renderSettingsNetwork(info) {
   const urls = info?.lan_urls || [];
   $("settings-lan-url").textContent = lan ? (urls[0] || "LAN name unavailable") : "Turn on network access in setup to share a LAN name";
   $("settings-lan-ip").textContent = lan ? (urls[1] || "LAN address unavailable") : "Turn on network access in setup to share a LAN address";
+  showLanFallback("settings-lan-fallback", lan, urls[0], info?.port);
   $("settings-redirect").textContent = info?.redirect_uri || "";
   $("settings-copy-lan").hidden = !lan;
   $("settings-copy-lan-ip").hidden = !lan;
+}
+
+function instanceSlug(name) {
+  let out = "";
+  let dash = false;
+  for (const ch of name) {
+    if (/[A-Za-z0-9]/.test(ch)) {
+      out += ch.toLowerCase();
+      dash = false;
+    } else if (out && !dash) {
+      out += "-";
+      dash = true;
+    }
+    if (out.length >= 63) break;
+  }
+  const trimmed = out.replace(/^-+|-+$/g, "");
+  return trimmed || "media-svc";
+}
+
+function showLanFallback(id, lan, shortUrl, port) {
+  const fallback = $(id);
+  const host = lan && shortUrl ? shortUrl.replace(/^https?:\/\//, "").replace(/:\d+$/, "") : "";
+  if (!host || host.includes(".") || host.includes(":")) {
+    fallback.hidden = true;
+    fallback.textContent = "";
+    return;
+  }
+  const usedPort = Number(port) || 8080;
+  fallback.hidden = false;
+  fallback.textContent = `If ${host}:${usedPort} does not work, use ${host}.local:${usedPort} instead.`;
 }
 
 $("setup-start").addEventListener("click", () => {
@@ -2320,6 +2421,18 @@ $("settings-unlink").addEventListener("click", async () => {
     $("settings-error").textContent = e.message;
   }
 });
+$("settings-check-update").addEventListener("click", async () => {
+  $("settings-error").textContent = "";
+  $("settings-update-status").textContent = "Checking for a newer build…";
+  try {
+    renderUpdateStatus(await api("/api/update/check", { method: "POST" }));
+  } catch (e) {
+    $("settings-update-status").textContent = "";
+    $("settings-error").textContent = e.message;
+  }
+});
+$("settings-install-update").addEventListener("click", () => installUpdate("settings-update-status"));
+$("update-now").addEventListener("click", () => installUpdate());
 $("settings-rerun").addEventListener("click", async () => {
   try {
     setup = await api("/api/setup/reopen", { method: "POST" });

@@ -91,11 +91,11 @@ If the PIN is forgotten and the authenticator is gone too, the sign-in screen ha
 
 ## Watch from other devices at home
 
-During setup, turn on **Allow other network devices to connect**, then restart Media-Svc. Media-Svc then offers a short home name based on the install name, such as `http://jacksmedia.local:8080`. Setup and Settings both show that name, the numeric fallback address, and the AniList return address, each with a Copy button.
+During setup, turn on **Allow other network devices to connect**, then restart Media-Svc. Media-Svc then offers a short home name based on the install name, such as `http://jacksmedia:8080`. Setup and Settings both show that name, the numeric fallback address, and the AniList return address, each with a Copy button.
 
-Open the home name on a phone, TV, or another computer on the same Wi-Fi. If a device cannot open the name, use the numeric address, such as `http://192.168.1.20:8080`.
+Open the home name on a phone, TV, or another computer on the same Wi-Fi. If `jacksmedia:8080` does not work, use `jacksmedia.local:8080` instead. If a device still cannot open the name, use the numeric address, such as `http://192.168.1.20:8080`.
 
-On Windows, allow Media-Svc through the firewall when Windows asks. Other devices need the website port, usually TCP 8080. The home name also needs UDP 5353 for LAN discovery.
+Media-Svc opens the firewall for other devices on the same network. If Windows asks for permission, choose Yes. Other devices need the website port, usually 8080, and the home name needs LAN discovery.
 
 Several people can share one Media-Svc. Each person connects their own AniList account and picks that profile on the sign-in screen.
 

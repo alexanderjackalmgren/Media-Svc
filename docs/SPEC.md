@@ -3,7 +3,7 @@
 ## 1. Deployment Targets
 - **Edge / Low-power:** Raspberry Pi (aarch64/armv7), Orange Pi, thin clients.
 - **General hosts:** Linux/macOS/Windows laptops, desktops, home servers.
-- **Network model:** Binds to LAN (e.g., `0.0.0.0:8080`, reachable via `http://<host>.local:8080` or LAN IP). Tailscale is an optional transport layer, not a hard dependency.
+- **Network model:** Binds to LAN (e.g., `0.0.0.0:8080`, reachable via `http://<host>:8080`, `http://<host>.local:8080`, or LAN IP). Tailscale is an optional transport layer, not a hard dependency.
 
 ## 2. Core User Flow (Web UI)
 1. Open `http://media-svc:8080` from any LAN browser.

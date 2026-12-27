@@ -72,6 +72,18 @@ code { overflow-wrap: anywhere; color: var(--text-secondary); }
 .muted { color: var(--text-secondary); font-size: 0.875rem; }
 .error { color: var(--danger); }
 
+.update-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 22px;
+  background: var(--accent-soft);
+  border-bottom: 1px solid var(--border-subtle);
+}
+.update-banner p { font-weight: 600; }
+.update-banner button { white-space: nowrap; }
+
 .topbar {
   position: sticky;
   top: 0;
@@ -567,12 +579,40 @@ body.series-open #notice {
 }
 
 .setup-steps { margin: 0; padding-left: 1.2rem; color: var(--text-secondary); }
+.settings-update {
+  display: grid;
+  gap: 10px;
+  border-radius: var(--radius-control);
+  padding: 10px 12px;
+  background: var(--bg-canvas);
+}
 .settings-advanced {
   border-radius: var(--radius-control);
   padding: 10px 12px;
   background: var(--bg-canvas);
 }
 .settings-advanced summary { cursor: pointer; color: var(--text-secondary); }
+.settings-advanced {
+  display: grid;
+  gap: 10px;
+}
+.settings-address {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 10px;
+  align-items: center;
+}
+.settings-address span {
+  grid-column: 1 / -1;
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+}
+.settings-address code {
+  min-width: 0;
+}
+.settings-address button {
+  white-space: nowrap;
+}
 
 .user-grid {
   list-style: none;
@@ -1334,6 +1374,10 @@ dialog::backdrop { background: rgb(0 0 0 / 0.62); }
   overflow-wrap: anywhere;
   font: 13px/1.4 ui-monospace, Consolas, monospace;
   color: var(--text-secondary);
+}
+
+@media (max-width: 640px) {
+  .update-banner { padding: 10px 14px; }
 }
 
 @media (max-width: 980px) {

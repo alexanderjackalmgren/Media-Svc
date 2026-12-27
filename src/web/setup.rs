@@ -87,11 +87,10 @@ pub async fn save_network(
         return Err(ApiError::new(StatusCode::CONFLICT, "port_in_use", "That port is already in use."));
     }
     let current = app.settings();
-    let redirect = if app.locks.redirect {
-        current.anilist.redirect_uri.clone()
-    } else if body.port == current.port
-        && body.allow_lan == crate::mdns::lan_enabled(&current.bind_host)
-        && !current.anilist.redirect_uri.is_empty()
+    let redirect = if app.locks.redirect
+        || (body.port == current.port
+            && body.allow_lan == crate::mdns::lan_enabled(&current.bind_host)
+            && !current.anilist.redirect_uri.is_empty())
     {
         current.anilist.redirect_uri.clone()
     } else {
@@ -267,7 +266,7 @@ pub async fn factory_reset(
     if body.confirm.trim() != "RESET" {
         return Err(ApiError::bad_request("Type RESET to factory reset this install."));
     }
-    app.db.call(|c| reset::factory_reset(c)).await?;
+    app.db.call(reset::factory_reset).await?;
     let avatars = app.data_dir.join("avatars");
     if avatars.exists() {
         std::fs::remove_dir_all(&avatars).map_err(|_| {
@@ -382,7 +381,7 @@ fn request_host(headers: &HeaderMap) -> Option<String> {
 }
 
 fn lan_urls(instance_name: &str, port: u16) -> Vec<String> {
-    let mut urls = vec![format!("http://{}:{port}", crate::mdns::host(instance_name))];
+    let mut urls = vec![format!("http://{}:{port}", crate::mdns::slug(instance_name))];
     if let Some(ip) = crate::mdns::lan_ipv4() {
         urls.push(format!("http://{ip}:{port}"));
     }

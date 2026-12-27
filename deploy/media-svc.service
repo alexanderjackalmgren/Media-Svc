@@ -8,6 +8,7 @@ Type=simple
 User=media-svc
 Group=media-svc
 Environment=MEDIA_SVC_DATA_DIR=/var/lib/media-svc
+ExecStartPre=-+/usr/local/bin/media-svc --allow-lan-firewall --config /etc/media-svc/config.toml
 ExecStart=/usr/local/bin/media-svc --config /etc/media-svc/config.toml
 Restart=on-failure
 RestartSec=3

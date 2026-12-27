@@ -13,6 +13,7 @@ mod session;
 mod setup;
 mod stream;
 mod totp;
+pub(crate) mod update;
 
 use std::{
     path::PathBuf,
@@ -123,6 +124,9 @@ pub fn router(state: AppState) -> Router {
         .route("/api/setup/defaults", post(setup::save_defaults))
         .route("/api/setup/finish", post(setup::finish))
         .route("/api/setup/reopen", post(setup::reopen))
+        .route("/api/update", get(update::status))
+        .route("/api/update/check", post(update::check))
+        .route("/api/update/install", post(update::install))
         .route("/api/factory-reset", post(setup::factory_reset))
         .route("/api/recover/anilist", get(setup::recover_status).post(setup::recover_anilist))
         .route("/api/airing", get(airing::schedule))

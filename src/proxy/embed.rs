@@ -340,7 +340,7 @@ fn ranked_script_srcs(html: &str) -> Vec<String> {
         }
         rest = &rest[tag_end + 1..];
     }
-    ranked.sort_by(|a, b| b.0.cmp(&a.0));
+    ranked.sort_by_key(|a| std::cmp::Reverse(a.0));
     ranked.into_iter().map(|(_, src)| src).collect()
 }
 

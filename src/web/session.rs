@@ -113,7 +113,7 @@ fn lan_urls(settings: &crate::db::settings::RuntimeSettings) -> Vec<String> {
     }
     let mut urls = vec![format!(
         "http://{}:{}",
-        crate::mdns::host(&settings.instance_name),
+        crate::mdns::slug(&settings.instance_name),
         settings.port
     )];
     if let Some(ip) = crate::mdns::lan_ipv4() {

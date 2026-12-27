@@ -1,6 +1,7 @@
 mod anilist;
 mod config;
 mod db;
+mod firewall;
 mod mdns;
 mod password;
 mod secrets;
@@ -8,6 +9,7 @@ mod totp;
 mod proxy;
 mod resolver;
 mod sync;
+mod update;
 mod web;
 
 use std::{path::PathBuf, process::ExitCode, sync::Arc};
@@ -17,10 +19,11 @@ use tracing_subscriber::EnvFilter;
 
 const DEFAULT_CONFIG: &str = "config.toml";
 const USAGE: &str = "\
-Usage: media-svc [--config PATH] [--check-config]
+Usage: media-svc [--config PATH] [--check-config] [--allow-lan-firewall]
 
-  --config PATH    Config file (default: ./config.toml if it exists)
-  --check-config   Validate the configuration and exit
+  --config PATH         Config file (default: ./config.toml if it exists)
+  --check-config        Validate the configuration and exit
+  --allow-lan-firewall  Allow other devices to reach Media-Svc, then exit
   --version        Print the version
   --help           Print this help
 
@@ -29,12 +32,14 @@ Log level is set with RUST_LOG (default: info).";
 struct Args {
     config: Option<PathBuf>,
     check_only: bool,
+    allow_firewall: bool,
+    firewall_port: Option<u16>,
 }
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    let mut args = Args { config: None, check_only: false };
-    let mut argv = std::env::args().skip(1);
+    let mut args = Args { config: None, check_only: false, allow_firewall: false, firewall_port: None };
+    let mut argv = std::env::args().skip(1).peekable();
     while let Some(arg) = argv.next() {
         match arg.as_str() {
             "--config" => match argv.next() {
@@ -42,6 +47,12 @@ async fn main() -> ExitCode {
                 None => return usage_error("--config needs a path"),
             },
             "--check-config" => args.check_only = true,
+            "--allow-lan-firewall" => {
+                args.allow_firewall = true;
+                if argv.peek().is_some_and(|value| value.parse::<u16>().is_ok()) {
+                    args.firewall_port = argv.next().and_then(|value| value.parse().ok());
+                }
+            }
             "--version" => {
                 println!("media-svc {}", env!("CARGO_PKG_VERSION"));
                 return ExitCode::SUCCESS;
@@ -66,6 +77,21 @@ async fn main() -> ExitCode {
     }
 }
 
+fn firewall_port(config: &config::Config, explicit: Option<u16>) -> u16 {
+    if let Some(port) = explicit {
+        return port;
+    }
+    let (_, config_port) = db::settings::split_bind(&config.server.bind_addr);
+    let path = config.server.data_dir.join("media-svc.db");
+    let Ok(conn) = rusqlite::Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY) else {
+        return config_port;
+    };
+    conn.query_row("SELECT value FROM app_settings WHERE key = 'port'", [], |row| row.get::<_, String>(0))
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(config_port)
+}
+
 fn usage_error(message: &str) -> ExitCode {
     eprintln!("media-svc: {message}\n\n{USAGE}");
     ExitCode::from(2)
@@ -75,6 +101,11 @@ async fn run(args: Args) -> Result<(), String> {
     let (config, config_path) = load_config(args.config)?;
     if args.check_only {
         println!("Configuration OK");
+        return Ok(());
+    }
+    if args.allow_firewall {
+        firewall::open_lan_access(firewall_port(&config, args.firewall_port))?;
+        println!("Media-Svc can be reached from other devices on this network.");
         return Ok(());
     }
 
@@ -130,6 +161,8 @@ async fn run(args: Args) -> Result<(), String> {
         .map_err(|e| format!("cannot listen on {addr}: {e}"))?;
     info!(%addr, data_dir = %data_dir.display(), "media-svc listening");
     if mdns::lan_enabled(&listen_host) {
+        let port = listen_port;
+        std::thread::spawn(move || firewall::ensure_lan_access(port));
         match mdns::Advertiser::start(&state.settings().instance_name, listen_port, mdns::lan_ipv4()) {
             Ok(advertiser) => *state.mdns.lock().unwrap_or_else(|e| e.into_inner()) = Some(advertiser),
             Err(e) => tracing::warn!(error = %e, "LAN discovery is unavailable"),
