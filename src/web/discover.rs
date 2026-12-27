@@ -24,8 +24,9 @@ use crate::{
 
 const CACHE_TTL: Duration = Duration::from_secs(5 * 60);
 const CACHE_CAP: usize = 64;
-const DEFAULT_PER_PAGE: u32 = 18;
-const MAX_PER_PAGE: u32 = 20;
+const DEFAULT_PER_PAGE: u32 = 50;
+const MAX_PER_PAGE: u32 = 50;
+const MAX_PAGE_DEPTH: u32 = 5000;
 const MAX_QUERY_LEN: usize = 100;
 const MAX_FILTERS: usize = 20;
 const FILTER_TTL_SECS: i64 = 24 * 60 * 60;
@@ -320,6 +321,10 @@ impl DiscoverCache {
         }
     }
 
+    pub fn clear(&self) {
+        self.inner.lock().unwrap_or_else(PoisonError::into_inner).clear();
+    }
+
     fn put(&self, key: String, page: CachedPage) {
         let mut cache = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
         let now = Instant::now();
@@ -354,6 +359,9 @@ fn parse_query(params: DiscoverParams) -> Result<DiscoverQuery, String> {
     let per_page = params.per_page.unwrap_or(DEFAULT_PER_PAGE);
     if per_page == 0 || per_page > MAX_PER_PAGE {
         return Err(format!("per_page must be between 1 and {MAX_PER_PAGE}."));
+    }
+    if page.saturating_mul(per_page) > MAX_PAGE_DEPTH {
+        return Err("page is past the AniList browse limit.".into());
     }
     let sort = resolve_sort(search.as_deref(), params.sort.as_deref())?;
     let genres = split_filters(params.genres.as_deref(), "genres")?;
@@ -450,8 +458,8 @@ mod tests {
         assert_eq!(query.sort, "SEARCH_MATCH");
         assert_eq!(query.search.as_deref(), Some("Frieren"));
         assert_eq!(query.page, 1);
-        assert_eq!(query.per_page, 18);
-        assert_eq!(query.cache_key, "frieren|SEARCH_MATCH|1|18||||");
+        assert_eq!(query.per_page, 50);
+        assert_eq!(query.cache_key, "frieren|SEARCH_MATCH|1|50||||");
     }
 
     #[test]
@@ -460,7 +468,7 @@ mod tests {
             q: None,
             sort: None,
             page: Some(2),
-            per_page: Some(20),
+            per_page: Some(50),
             genres: None,
             tags: None,
             exclude_tags: None,
@@ -483,7 +491,7 @@ mod tests {
             q: None,
             sort: None,
             page: None,
-            per_page: Some(21),
+            per_page: Some(51),
             genres: None,
             tags: None,
             exclude_tags: None,

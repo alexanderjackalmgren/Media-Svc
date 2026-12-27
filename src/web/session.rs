@@ -90,12 +90,36 @@ pub async fn list_users(State(app): State<AppState>) -> Result<Json<serde_json::
     let users = app.db.call(|c| users::list(c)).await?;
     let configured = app.anilist_config().is_configured();
     let settings = app.settings();
+    let token_count = app.db.call(|c| crate::db::tokens::count(c)).await.unwrap_or(0);
     Ok(Json(json!({
         "users": users,
         "anilist_configured": configured,
+        "anilist_recovery": settings.onboarding_complete && token_count == 0,
+        "client_id": settings.anilist.client_id,
+        "client_secret_set": !settings.anilist.client_secret.is_empty(),
         "instance_name": settings.instance_name,
         "onboarding_complete": settings.onboarding_complete,
+        "allow_lan": crate::mdns::lan_enabled(&settings.bind_host),
+        "mdns_host": crate::mdns::host(&settings.instance_name),
+        "lan_urls": lan_urls(&settings),
+        "redirect_uri": settings.anilist.redirect_uri,
+        "port": settings.port,
     })))
+}
+
+fn lan_urls(settings: &crate::db::settings::RuntimeSettings) -> Vec<String> {
+    if !crate::mdns::lan_enabled(&settings.bind_host) {
+        return Vec::new();
+    }
+    let mut urls = vec![format!(
+        "http://{}:{}",
+        crate::mdns::host(&settings.instance_name),
+        settings.port
+    )];
+    if let Some(ip) = crate::mdns::lan_ipv4() {
+        urls.push(format!("http://{ip}:{}", settings.port));
+    }
+    urls
 }
 
 pub async fn current(

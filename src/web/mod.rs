@@ -59,6 +59,8 @@ pub struct AppState {
     pub refresh_lock: Arc<tokio::sync::Mutex<()>>,
     /// Short-lived AniList discover pages, keyed by normalized query/sort/page.
     pub discover_cache: Arc<discover::DiscoverCache>,
+    /// LAN hostname advertisement, present only while Media-Svc listens on the LAN.
+    pub mdns: Arc<std::sync::Mutex<Option<crate::mdns::Advertiser>>>,
 }
 
 impl AppState {
@@ -121,6 +123,8 @@ pub fn router(state: AppState) -> Router {
         .route("/api/setup/defaults", post(setup::save_defaults))
         .route("/api/setup/finish", post(setup::finish))
         .route("/api/setup/reopen", post(setup::reopen))
+        .route("/api/factory-reset", post(setup::factory_reset))
+        .route("/api/recover/anilist", get(setup::recover_status).post(setup::recover_anilist))
         .route("/api/airing", get(airing::schedule))
         .route("/api/notifications", get(airing::notifications))
         .route("/api/notifications/read", post(airing::mark_read))

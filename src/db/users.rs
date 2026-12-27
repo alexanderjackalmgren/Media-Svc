@@ -23,6 +23,7 @@ pub struct UserSummary {
     pub avatar: Option<String>,
     pub pin_set: bool,
     pub totp_bound: bool,
+    pub anilist_linked: bool,
 }
 
 fn map_user(r: &rusqlite::Row<'_>) -> Result<LocalUser> {
@@ -46,9 +47,10 @@ const USER_COLS: &str = "id, username, avatar, audio_lang, hide_adult, tunnel_pl
 pub fn list(c: &Connection) -> Result<Vec<UserSummary>> {
     let mut stmt = c.prepare(
         "SELECT u.id, COALESCE(t.username, u.username), u.avatar, u.pin_set,
-                (u.totp_secret IS NOT NULL AND u.totp_secret != '')
+                (u.totp_secret IS NOT NULL AND u.totp_secret != ''),
+                t.user_id IS NOT NULL
          FROM local_users u
-         JOIN anilist_tokens t ON t.user_id = u.anilist_user_id
+         LEFT JOIN anilist_tokens t ON t.user_id = u.anilist_user_id
          ORDER BY COALESCE(t.username, u.username) COLLATE NOCASE, u.id",
     )?;
     let rows = stmt.query_map([], |r| {
@@ -58,6 +60,7 @@ pub fn list(c: &Connection) -> Result<Vec<UserSummary>> {
             avatar: r.get(2)?,
             pin_set: r.get::<_, i64>(3)? != 0,
             totp_bound: r.get::<_, i64>(4)? != 0,
+            anilist_linked: r.get::<_, i64>(5)? != 0,
         })
     })?;
     rows.collect()
@@ -288,7 +291,14 @@ mod tests {
         )
         .unwrap();
         link_anilist(&c, user.id, 99).unwrap();
-        assert_eq!(list(&c).unwrap()[0].username, "Mel");
+        let listed = list(&c).unwrap();
+        assert_eq!(listed[0].username, "Mel");
+        assert!(listed[0].anilist_linked);
+        c.execute("DELETE FROM anilist_tokens WHERE user_id = 99", []).unwrap();
+        let listed = list(&c).unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].username, "Jack");
+        assert!(!listed[0].anilist_linked);
         assert_eq!(local_for_anilist(&c, 99).unwrap(), Some(user.id));
         update_prefs(&c, user.id, Some("dub"), Some(false), Some(true), Some(0.8)).unwrap();
         let updated = get(&c, user.id).unwrap().unwrap();

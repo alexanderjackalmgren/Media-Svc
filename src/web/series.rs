@@ -66,7 +66,9 @@ async fn load_series(app: &AppState, headers: &HeaderMap, anilist_id: i64) -> Re
     if let Some((payload, fetched_at)) = &cached {
         if now_secs().saturating_sub(*fetched_at) < CACHE_TTL_SECS {
             if let Ok(details) = serde_json::from_str::<SeriesDetails>(payload) {
-                return Ok(details);
+                if !relation_meta_missing(payload) {
+                    return Ok(details);
+                }
             }
         }
     }
@@ -103,6 +105,17 @@ async fn load_series(app: &AppState, headers: &HeaderMap, anilist_id: i64) -> Re
             Err(e.into())
         }
     }
+}
+
+fn relation_meta_missing(payload: &str) -> bool {
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(payload) else {
+        return true;
+    };
+    value
+        .get("relations")
+        .and_then(|relations| relations.as_array())
+        .and_then(|relations| relations.first())
+        .is_some_and(|relation| relation.get("average_score").is_none())
 }
 
 fn missing_series(detail: &str) -> bool {

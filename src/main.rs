@@ -1,6 +1,7 @@
 mod anilist;
 mod config;
 mod db;
+mod mdns;
 mod password;
 mod secrets;
 mod totp;
@@ -111,13 +112,14 @@ async fn run(args: Args) -> Result<(), String> {
         proxy,
         settings: Arc::new(std::sync::RwLock::new(runtime)),
         locks,
-        listen_host,
+        listen_host: listen_host.clone(),
         listen_port,
         data_dir: data_dir.clone(),
         config,
         oauth_states: Arc::default(),
         refresh_lock: Arc::default(),
         discover_cache: Arc::default(),
+        mdns: Arc::default(),
         db,
     };
 
@@ -127,13 +129,22 @@ async fn run(args: Args) -> Result<(), String> {
         .await
         .map_err(|e| format!("cannot listen on {addr}: {e}"))?;
     info!(%addr, data_dir = %data_dir.display(), "media-svc listening");
+    if mdns::lan_enabled(&listen_host) {
+        match mdns::Advertiser::start(&state.settings().instance_name, listen_port, mdns::lan_ipv4()) {
+            Ok(advertiser) => *state.mdns.lock().unwrap_or_else(|e| e.into_inner()) = Some(advertiser),
+            Err(e) => tracing::warn!(error = %e, "LAN discovery is unavailable"),
+        }
+    }
     if !state.anilist_config().is_configured() {
         info!("AniList client_id/client_secret not set; the library cannot be synced yet");
     }
-    axum::serve(listener, web::router(state))
+    axum::serve(listener, web::router(state.clone()))
         .with_graceful_shutdown(shutdown_signal())
         .await
         .map_err(|e| format!("server error: {e}"))?;
+    if let Some(advertiser) = state.mdns.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        advertiser.stop();
+    }
     info!("stopped");
     Ok(())
 }

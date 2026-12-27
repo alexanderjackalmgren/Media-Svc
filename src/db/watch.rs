@@ -78,6 +78,8 @@ mod tests {
                 cover_url: None,
                 site_url: None,
                 updated_at: 1,
+                media_status: None,
+                average_score: None,
                 mal_id: None,
             }],
         )

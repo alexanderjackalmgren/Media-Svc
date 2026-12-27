@@ -30,6 +30,8 @@ query ($userId: Int, $chunk: Int, $perChunk: Int) {
           idMal
           title { romaji english }
           episodes
+          status
+          averageScore
           siteUrl
           coverImage { large }
           nextAiringEpisode { episode }
@@ -289,6 +291,10 @@ query ($id: Int) {
           type
           format
           status
+          episodes
+          chapters
+          averageScore
+          nextAiringEpisode { episode }
           siteUrl
           title { english romaji userPreferred }
           coverImage { large }
@@ -455,6 +461,8 @@ mutation ($mediaId: Int, $status: MediaListStatus) {
       idMal
       title { romaji english }
       episodes
+      status
+      averageScore
       siteUrl
       coverImage { large }
       nextAiringEpisode { episode }
@@ -472,6 +480,8 @@ mutation ($mediaId: Int, $status: MediaListStatus, $progress: Int) {
       idMal
       title { romaji english }
       episodes
+      status
+      averageScore
       siteUrl
       coverImage { large }
       nextAiringEpisode { episode }
@@ -591,6 +601,8 @@ struct Media {
     id_mal: Option<i64>,
     title: Option<Title>,
     episodes: Option<i64>,
+    status: Option<String>,
+    average_score: Option<i64>,
     site_url: Option<String>,
     cover_image: Option<Cover>,
     next_airing_episode: Option<Airing>,
@@ -679,6 +691,14 @@ pub struct SeriesRelation {
     pub title_romaji: Option<String>,
     pub title_user_preferred: Option<String>,
     pub cover_url: Option<String>,
+    #[serde(default)]
+    pub episodes: Option<i64>,
+    #[serde(default)]
+    pub chapters: Option<i64>,
+    #[serde(default)]
+    pub average_score: Option<i64>,
+    #[serde(default)]
+    pub next_airing_episode: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -762,6 +782,10 @@ struct RelationNode {
     media_type: Option<String>,
     format: Option<String>,
     status: Option<String>,
+    episodes: Option<i64>,
+    chapters: Option<i64>,
+    average_score: Option<i64>,
+    next_airing_episode: Option<Airing>,
     site_url: Option<String>,
     title: Option<SeriesTitle>,
     cover_image: Option<SeriesCover>,
@@ -834,6 +858,10 @@ impl From<SeriesMedia> for SeriesDetails {
                         title_romaji: title.romaji,
                         title_user_preferred: title.user_preferred,
                         cover_url: node.cover_image.and_then(|cover| cover.large.or(cover.extra_large)),
+                        episodes: node.episodes,
+                        chapters: node.chapters,
+                        average_score: node.average_score,
+                        next_airing_episode: node.next_airing_episode.map(|airing| airing.episode),
                     })
                 })
                 .collect(),
@@ -941,6 +969,7 @@ fn discover_request(request: &DiscoverRequest<'_>) -> (String, Value) {
       title {{ romaji english userPreferred }}
       coverImage {{ large }}
       episodes
+      nextAiringEpisode {{ episode }}
       status
       format
       averageScore
@@ -964,6 +993,7 @@ pub struct DiscoverMedia {
     pub title_user_preferred: Option<String>,
     pub cover_url: Option<String>,
     pub episodes: Option<i64>,
+    pub next_airing_episode: Option<i64>,
     pub status: Option<String>,
     pub format: Option<String>,
     pub average_score: Option<i64>,
@@ -999,6 +1029,7 @@ struct DiscoverMediaData {
     title: Option<Title>,
     cover_image: Option<Cover>,
     episodes: Option<i64>,
+    next_airing_episode: Option<Airing>,
     status: Option<String>,
     format: Option<String>,
     average_score: Option<i64>,
@@ -1018,6 +1049,7 @@ impl From<DiscoverMediaData> for DiscoverMedia {
             title_user_preferred,
             cover_url: m.cover_image.and_then(|c| c.large),
             episodes: m.episodes,
+            next_airing_episode: m.next_airing_episode.map(|airing| airing.episode),
             status: m.status,
             format: m.format,
             average_score: m.average_score,
@@ -1043,6 +1075,8 @@ impl LibraryEntry {
             id_mal: None,
             title: None,
             episodes: None,
+            status: None,
+            average_score: None,
             site_url: None,
             cover_image: None,
             next_airing_episode: None,
@@ -1059,6 +1093,8 @@ impl LibraryEntry {
             cover_url: media.cover_image.and_then(|c| c.large),
             site_url: media.site_url,
             updated_at: e.updated_at.unwrap_or(0),
+            media_status: media.status,
+            average_score: media.average_score,
             mal_id: media.id_mal,
         }
     }
@@ -1203,6 +1239,8 @@ impl From<ListEntry> for LibraryEntry {
             cover_url: e.media.cover_image.and_then(|c| c.large),
             site_url: e.media.site_url,
             updated_at: e.updated_at.unwrap_or(0),
+            media_status: e.media.status,
+            average_score: e.media.average_score,
             mal_id: e.media.id_mal,
         }
     }

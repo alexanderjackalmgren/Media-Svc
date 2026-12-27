@@ -112,6 +112,10 @@ pub fn save(c: &Connection, t: &Token, key: &SecretsKey) -> Result<()> {
     Ok(())
 }
 
+pub fn count(c: &Connection) -> Result<i64> {
+    c.query_row("SELECT count(*) FROM anilist_tokens", [], |r| r.get(0))
+}
+
 /// Forgets a token AniList rejected, unless it was replaced in the meantime.
 pub fn clear(c: &Connection, access_token: &str, key: &SecretsKey) -> Result<()> {
     let mut stmt = c.prepare("SELECT user_id, access_token FROM anilist_tokens")?;

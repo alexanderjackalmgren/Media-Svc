@@ -21,6 +21,7 @@ const AUTH_ERRORS = {
 };
 const EMBED_THROTTLE_MS = 5000;
 const DISCOVER_DEBOUNCE_MS = 300;
+const DISCOVER_PER_PAGE = 50;
 const LIST_CHOICES = [
   ["CURRENT", "Watching"],
   ["PLANNING", "Planning"],
@@ -35,6 +36,10 @@ const MEDIA_STATUS = {
   CANCELLED: "Cancelled",
   HIATUS: "Hiatus",
 };
+const MEDIA_STATUS_CARD = {
+  ...MEDIA_STATUS,
+  NOT_YET_RELEASED: "Upcoming",
+};
 
 let library = { entries: [], providers: [] };
 let users = { users: [], anilist_configured: false };
@@ -47,14 +52,21 @@ let pendingSeries = null;
 let status = "CURRENT";
 let view = "library";
 let discoverSort = "TRENDING_DESC";
-let discoverPage = { results: [] };
+let discoverPage = { results: [], page: 1, hasNextPage: false };
 let discoverTimer = 0;
 let discoverSeq = 0;
+let discoverLoading = false;
+const discoverMoreObserver = new IntersectionObserver((entries) => {
+  if (view === "discover" && entries.some((entry) => entry.isIntersecting)) {
+    loadDiscover({ append: true });
+  }
+}, { rootMargin: "480px" });
 let discoverFilters = { genres: [], tags: [] };
 let selectedGenres = [];
 let selectedTags = [];
 let filtersOpen = false;
 let filtersLoaded = false;
+let lastTagQuery = "";
 let seriesPage = null;
 let seriesReturn = "library";
 let notifications = { unread: 0, entries: [] };
@@ -117,7 +129,8 @@ function notice(message, isError = false) {
 }
 
 const titleOf = (e) => e.title_english || e.title_romaji || `AniList #${e.anilist_id}`;
-const progressOf = (e) => `${e.progress} / ${e.episodes ?? "?"}`;
+const episodeCountOf = (e) => e.episodes ?? (e.next_airing_episode > 1 ? e.next_airing_episode - 1 : null);
+const progressOf = (e) => `${e.progress} / ${episodeCountOf(e) ?? "?"}`;
 
 function behind(e) {
   return e.next_airing_episode ? Math.max(0, e.next_airing_episode - 1 - e.progress) : 0;
@@ -171,6 +184,7 @@ function hideAppViews() {
   $("settings-view").hidden = true;
   $("user-select").hidden = true;
   $("wizard").hidden = true;
+  $("setup-landing").hidden = true;
   $("totp-setup").hidden = true;
   $("splash").hidden = true;
   document.body.classList.remove("series-open");
@@ -231,7 +245,7 @@ function render() {
   $("connect").hidden = true;
   setAppNav(Boolean(account));
   if (account) {
-    $("user-menu").replaceChildren(avatarNode(account), document.createTextNode(account.username));
+    $("user-menu").replaceChildren(avatarNode(account), el("span", { className: "user-menu-name", textContent: account.username }));
   } else {
     $("notify-count").hidden = true;
     closeNotifyPop();
@@ -257,6 +271,10 @@ function render() {
   $("discover-active").hidden = !discovering || !(selectedGenres.length || selectedTags.length);
   $("grid").hidden = discovering;
   $("discover-grid").hidden = !discovering;
+  if (!discovering) {
+    $("discover-more").hidden = true;
+    discoverMoreObserver.disconnect();
+  }
 
   if (discovering) {
     for (const chip of $("discover-chips").querySelectorAll("button")) {
@@ -264,13 +282,28 @@ function render() {
       chip.disabled = Boolean($("discover-search").value.trim());
     }
     $("discover-filters-toggle").setAttribute("aria-expanded", String(filtersOpen));
-    $("discover-filters-toggle").textContent = selectedTags.length
-      ? `Filters · ${selectedTags.length} tag${selectedTags.length === 1 ? "" : "s"}`
+    const selectedCount = selectedGenres.length + selectedTags.length;
+    $("discover-filters-toggle").textContent = selectedCount
+      ? `Filters · ${selectedCount}`
       : "Filters";
     renderDiscoverFilters();
     $("discover-grid").replaceChildren(...discoverPage.results.map(discoverCard));
-    $("empty").textContent = discoverPage.results.length ? (discoverPage.message || "") : (discoverPage.message || "No titles match.");
+    schedulePosterPillFit();
+    $("empty").textContent = discoverPage.results.length ? "" : (discoverPage.message || "No titles match.");
     $("empty").hidden = discoverPage.results.length > 0 || !$("empty").textContent;
+    const more = $("discover-more");
+    discoverMoreObserver.disconnect();
+    if (discoverPage.results.length && discoverPage.message) {
+      more.hidden = false;
+      more.textContent = discoverPage.message;
+    } else if (discoverPage.hasNextPage) {
+      more.hidden = false;
+      more.textContent = "Scroll for more titles";
+      discoverMoreObserver.observe(more);
+    } else {
+      more.hidden = true;
+      more.textContent = "";
+    }
     return;
   }
 
@@ -286,41 +319,118 @@ function render() {
     : refreshed ? "Your AniList anime list is empty."
     : "Refresh to load your library.";
   $("empty").hidden = shown.length > 0;
+  schedulePosterPillFit();
+}
+
+function schedulePosterPillFit() {
+  requestAnimationFrame(() => {
+    fitPosterPills();
+    requestAnimationFrame(fitPosterPills);
+  });
+}
+
+function fitPosterPills() {
+  const grid = view === "discover" ? $("discover-grid") : $("grid");
+  if (!grid || grid.hidden) return;
+  for (const poster of grid.querySelectorAll(".poster")) {
+    const statusEl = poster.querySelector(".status-pill-card");
+    const watchEl = poster.querySelector(".watch-pill");
+    poster.classList.remove("stack-status");
+    if (!statusEl || !watchEl || poster.clientWidth === 0) continue;
+    const needed = statusEl.offsetWidth + watchEl.offsetWidth + 11;
+    if (needed > poster.clientWidth) poster.classList.add("stack-status");
+  }
 }
 
 function card(e) {
-  const meta = el("span", { className: "muted", textContent: progressOf(e) });
-  if (behind(e)) meta.append(el("span", { className: "behind", textContent: ` ${behind(e)} behind` }));
+  const cover = poster(e.cover_url);
+  const pill = el("span", { className: "watch-pill", textContent: progressOf(e) });
+  if (behind(e)) pill.append(el("span", { className: "behind", textContent: ` · ${behind(e)} behind` }));
+  cover.append(pill);
+  const airing = MEDIA_STATUS_CARD[e.media_status] ?? e.media_status;
+  if (airing) cover.append(el("span", { className: "status-pill-card", textContent: airing }));
+  if (e.average_score != null) {
+    cover.append(el("span", {
+      className: "score-pill",
+      textContent: `⭐${(e.average_score / 10).toFixed(1)}`,
+    }));
+  }
   const button = el("button", { type: "button", className: "card" },
-    poster(e.cover_url), el("span", { className: "title", textContent: titleOf(e) }), meta);
+    cover, el("span", { className: "title", textContent: titleOf(e) }));
   button.addEventListener("click", () => openSeries(e.anilist_id));
   return el("li", {}, button);
 }
 
+function discoverEpisodeCount(item) {
+  if (item.episodes != null) return item.episodes;
+  if (item.next_airing_episode > 1) return item.next_airing_episode - 1;
+  return null;
+}
+
 function discoverCard(item) {
   const cover = poster(item.cover_url);
-  const score = item.average_score != null ? `${item.average_score}%` : "No score";
-  const episodes = item.episodes != null ? `${item.episodes} eps` : "? eps";
-  const airing = MEDIA_STATUS[item.status] ?? item.status ?? "Unknown";
+  const episodes = discoverEpisodeCount(item);
+  const count = episodes != null ? String(episodes) : "?";
+  if (count.length >= 4) cover.classList.add("wide-count");
+  cover.append(el("span", {
+    className: "watch-pill",
+    textContent: count,
+  }));
+  const status = MEDIA_STATUS_CARD[item.status] ?? item.status;
+  if (status) cover.append(el("span", { className: "status-pill-card", textContent: status }));
+  if (item.average_score != null) {
+    cover.append(el("span", {
+      className: "score-pill",
+      textContent: `⭐${(item.average_score / 10).toFixed(1)}`,
+    }));
+  }
   const open = el("button", { type: "button", className: "card" },
     cover,
-    el("span", { className: "title", textContent: discoverTitle(item) }),
-    el("span", { className: "discover-meta", textContent: `${score} · ${episodes} · ${airing}` }));
+    el("span", { className: "title", textContent: discoverTitle(item) }));
   open.addEventListener("click", () => openSeries(item.anilist_id));
   return el("li", { className: "discover-card" }, open);
 }
 
 function scheduleDiscover() {
   clearTimeout(discoverTimer);
-  discoverTimer = setTimeout(loadDiscover, DISCOVER_DEBOUNCE_MS);
+  discoverTimer = setTimeout(() => loadDiscover(), DISCOVER_DEBOUNCE_MS);
 }
 
 function toggleValue(list, value) {
   return list.includes(value) ? list.filter((item) => item !== value) : [...list, value];
 }
 
+function selectedChip(kind, value) {
+  const chip = el("button", { type: "button", textContent: `${value} ×` });
+  chip.setAttribute("aria-pressed", "true");
+  chip.setAttribute("aria-label", `Remove ${kind} ${value}`);
+  chip.addEventListener("click", () => {
+    if (kind === "genre") selectedGenres = selectedGenres.filter((item) => item !== value);
+    else selectedTags = selectedTags.filter((item) => item !== value);
+    scheduleDiscover();
+    render();
+  });
+  return chip;
+}
+
+function updateScrollHint(list, hint, moreText, endText) {
+  const canScroll = list.scrollHeight > list.clientHeight + 2;
+  hint.hidden = !canScroll;
+  if (!canScroll) return;
+  const atEnd = list.scrollHeight - list.clientHeight - list.scrollTop <= 4;
+  hint.textContent = atEnd ? endText : moreText;
+}
+
 function renderDiscoverFilters() {
-  $("discover-genres").replaceChildren(...discoverFilters.genres.map((genre) => {
+  const genreList = $("discover-genres");
+  const tagList = $("discover-tags");
+  const genreScroll = genreList.scrollTop;
+  const tagScroll = tagList.scrollTop;
+  const query = $("discover-tag-search").value.trim().toLowerCase();
+  const queryChanged = query !== lastTagQuery;
+  lastTagQuery = query;
+
+  genreList.replaceChildren(...discoverFilters.genres.map((genre) => {
     const chip = el("button", { type: "button", textContent: genre });
     chip.setAttribute("aria-pressed", selectedGenres.includes(genre));
     chip.addEventListener("click", () => {
@@ -330,23 +440,19 @@ function renderDiscoverFilters() {
     });
     return chip;
   }));
-  $("discover-selected-tags").hidden = !selectedTags.length;
-  $("discover-selected-tags").replaceChildren(...selectedTags.map((tag) => {
-    const chip = el("button", { type: "button", textContent: `${tag} ×` });
-    chip.setAttribute("aria-pressed", "true");
-    chip.setAttribute("aria-label", `Remove tag ${tag}`);
-    chip.addEventListener("click", () => {
-      selectedTags = selectedTags.filter((item) => item !== tag);
-      scheduleDiscover();
-      render();
-    });
-    return chip;
-  }));
-  const query = $("discover-tag-search").value.trim().toLowerCase();
+  $("discover-selected-genre-list").replaceChildren(...selectedGenres.map((genre) => selectedChip("genre", genre)));
+  $("discover-selected-genre-empty").hidden = selectedGenres.length > 0;
+  $("discover-genre-hint").textContent = discoverFilters.genres.length
+    ? `${discoverFilters.genres.length} genres`
+    : "";
+
+  $("discover-selected-tag-list").replaceChildren(...selectedTags.map((tag) => selectedChip("tag", tag)));
+  $("discover-selected-tag-empty").hidden = selectedTags.length > 0;
+
   const tags = discoverFilters.tags.filter((tag) => !query
     || tag.name.toLowerCase().includes(query)
     || tag.category?.toLowerCase().includes(query));
-  $("discover-tags").replaceChildren(...tags.map((tag) => {
+  tagList.replaceChildren(...tags.map((tag) => {
     const button = el("button", { type: "button" }, tag.name);
     if (tag.category) button.append(el("span", { className: "muted", textContent: tag.category }));
     button.setAttribute("role", "option");
@@ -359,21 +465,20 @@ function renderDiscoverFilters() {
     });
     return button;
   }));
+  $("discover-tag-hint").textContent = query
+    ? `${tags.length} matching tag${tags.length === 1 ? "" : "s"}`
+    : `${discoverFilters.tags.length} tags`;
+
+  genreList.scrollTop = genreScroll;
+  tagList.scrollTop = queryChanged ? 0 : tagScroll;
+  updateScrollHint(genreList, $("discover-genre-scroll-hint"), "Scroll for more genres", "End of the genre list");
+  updateScrollHint(tagList, $("discover-tag-scroll-hint"), "Scroll the list for more tags", "End of the tag list");
+
   const pills = [
     ...selectedGenres.map((genre) => ["genre", genre]),
     ...selectedTags.map((tag) => ["tag", tag]),
   ];
-  $("discover-pills").replaceChildren(...pills.map(([kind, value]) => {
-    const pill = el("button", { type: "button", textContent: `${value} ×` });
-    pill.setAttribute("aria-label", `Remove ${kind} ${value}`);
-    pill.addEventListener("click", () => {
-      if (kind === "genre") selectedGenres = selectedGenres.filter((item) => item !== value);
-      else selectedTags = selectedTags.filter((item) => item !== value);
-      scheduleDiscover();
-      render();
-    });
-    return pill;
-  }));
+  $("discover-pills").replaceChildren(...pills.map(([kind, value]) => selectedChip(kind, value)));
 }
 
 async function loadDiscoverFilters() {
@@ -388,24 +493,56 @@ async function loadDiscoverFilters() {
   }
 }
 
-async function loadDiscover() {
-  const seq = ++discoverSeq;
+function discoverParams(page) {
+  const params = new URLSearchParams({ page: String(page), per_page: String(DISCOVER_PER_PAGE) });
   const q = $("discover-search").value.trim();
-  const params = new URLSearchParams({ page: "1", per_page: "18" });
   if (q) params.set("q", q);
   else params.set("sort", discoverSort);
   if (selectedGenres.length) params.set("genres", selectedGenres.join(","));
   if (selectedTags.length) params.set("tags", selectedTags.join(","));
-  discoverPage = { ...discoverPage, message: "Loading AniList…" };
+  return params;
+}
+
+function uniqueDiscoverResults(results) {
+  const seen = new Set();
+  return results.filter((item) => {
+    if (seen.has(item.anilist_id)) return false;
+    seen.add(item.anilist_id);
+    return true;
+  });
+}
+
+async function loadDiscover({ append = false } = {}) {
+  if (append) {
+    if (discoverLoading || !discoverPage.hasNextPage || discoverPage.page * DISCOVER_PER_PAGE >= 5000) return;
+  } else {
+    discoverSeq += 1;
+    discoverLoading = false;
+  }
+  const seq = discoverSeq;
+  const pageNum = append ? discoverPage.page + 1 : 1;
+  discoverLoading = true;
+  discoverPage = append
+    ? { ...discoverPage, message: "Loading more titles…" }
+    : { results: [], page: 1, hasNextPage: false, message: "Loading AniList…" };
   render();
   try {
-    const page = await api(`/api/discover?${params}`);
+    const page = await api(`/api/discover?${discoverParams(pageNum)}`);
     if (seq !== discoverSeq) return;
-    discoverPage = { results: page.results, message: "" };
+    const results = uniqueDiscoverResults(append ? [...discoverPage.results, ...page.results] : page.results);
+    discoverPage = {
+      results,
+      page: page.page,
+      hasNextPage: Boolean(page.has_next_page) && page.page * DISCOVER_PER_PAGE < 5000,
+      message: "",
+    };
   } catch (e) {
     if (seq !== discoverSeq) return;
-    discoverPage = { results: [], message: e.message };
+    discoverPage = append
+      ? { ...discoverPage, message: e.message }
+      : { results: [], page: 1, hasNextPage: false, message: e.message };
   }
+  if (seq === discoverSeq) discoverLoading = false;
   render();
 }
 
@@ -507,6 +644,26 @@ $("discover-filters-toggle").addEventListener("click", () => {
   if (filtersOpen) loadDiscoverFilters();
 });
 $("discover-tag-search").addEventListener("input", render);
+$("discover-tags").addEventListener("scroll", () => {
+  updateScrollHint($("discover-tags"), $("discover-tag-scroll-hint"), "Scroll the list for more tags", "End of the tag list");
+});
+$("discover-genres").addEventListener("scroll", () => {
+  updateScrollHint($("discover-genres"), $("discover-genre-scroll-hint"), "Scroll for more genres", "End of the genre list");
+});
+const refreshFilterScrollHints = () => {
+  if (!filtersOpen) return;
+  updateScrollHint($("discover-genres"), $("discover-genre-scroll-hint"), "Scroll for more genres", "End of the genre list");
+  updateScrollHint($("discover-tags"), $("discover-tag-scroll-hint"), "Scroll the list for more tags", "End of the tag list");
+};
+window.addEventListener("resize", () => {
+  refreshFilterScrollHints();
+  schedulePosterPillFit();
+});
+document.fonts?.ready?.then(schedulePosterPillFit);
+new ResizeObserver(schedulePosterPillFit).observe($("grid"));
+new ResizeObserver(schedulePosterPillFit).observe($("discover-grid"));
+new ResizeObserver(refreshFilterScrollHints).observe($("discover-genres"));
+new ResizeObserver(refreshFilterScrollHints).observe($("discover-tags"));
 $("discover-clear").addEventListener("click", () => {
   selectedGenres = [];
   selectedTags = [];
@@ -691,6 +848,15 @@ async function play(entry, episode = episodeValue()) {
   else await startHls(entry, body, query);
 }
 
+function embedOriginAllowed(origin, play) {
+  if (allowedOrigin && origin === allowedOrigin) return true;
+  try {
+    return Boolean(play?.url) && origin === new URL(play.url).origin;
+  } catch {
+    return false;
+  }
+}
+
 function startEmbed(play) {
   $("video").hidden = true;
   $("player-diag-wrap").hidden = true;
@@ -698,22 +864,22 @@ function startEmbed(play) {
   frame.hidden = false;
   frame.src = play.url;
   embedListener = (event) => {
-    if (!allowedOrigin || event.origin !== allowedOrigin) return;
+    if (!embedOriginAllowed(event.origin, play)) return;
     let data = event.data ?? {};
     if (typeof data === "string") {
       try { data = JSON.parse(data); } catch { return; }
     }
-    const kind = data.event ?? data.type;
-    if (kind === "time") {
+    const kind = String(data.event ?? data.type ?? data.action ?? "").toLowerCase();
+    if (kind === "time" || kind === "timeupdate" || kind === "progress") {
       if (embedCompleted) return;
-      const position = Number(data.position_sec ?? data.position ?? data.currentTime);
+      const position = Number(data.position_sec ?? data.position_secs ?? data.position ?? data.currentTime ?? data.time);
       if (!Number.isFinite(position) || position < 0) return;
       embedPosition = position;
       const now = Date.now();
       if (now - lastEmbedPost < EMBED_THROTTLE_MS) return;
       lastEmbedPost = now;
       postEmbedProgress(false, position);
-    } else if (kind === "complete") {
+    } else if (kind === "complete" || kind === "ended" || kind === "finish") {
       if (embedCompleted) return;
       embedCompleted = true;
       postEmbedProgress(true, embedPosition);
@@ -1004,11 +1170,21 @@ function renderSeries() {
   });
   $("series-relations").replaceChildren(...relations.map((rel) => {
     const title = rel.title_english || rel.title_user_preferred || rel.title_romaji || `AniList #${rel.anilist_id}`;
+    const kind = prettyEnum(rel.relation_type);
+    const format = formatLabel(rel.format);
+    const status = MEDIA_STATUS[rel.status] ?? prettyEnum(rel.status);
+    const episodes = rel.episodes ?? (rel.next_airing_episode > 1 ? rel.next_airing_episode - 1 : null);
+    const countLabel = episodes != null ? `Eps. ${episodes}` : (rel.chapters != null ? String(rel.chapters) : null);
     const body = [
       poster(rel.cover_url),
-      el("span", { className: "muted", textContent: prettyEnum(rel.relation_type) }),
-      el("span", { className: "title", textContent: title }),
-      el("span", { className: "muted", textContent: [formatLabel(rel.format), MEDIA_STATUS[rel.status] ?? prettyEnum(rel.status)].filter(Boolean).join(" · ") }),
+      el("span", { className: "relation-body" },
+        el("span", { className: "relation-line" },
+          el("span", { className: "title", textContent: title }),
+          ...(rel.average_score != null ? [el("span", { className: "relation-score", textContent: `★ ${(rel.average_score / 10).toFixed(1)}` })] : [])),
+        el("span", { className: "muted", textContent: format ? `${kind}: ${format}` : kind }),
+        el("span", { className: "relation-line" },
+          el("span", { className: "muted", textContent: status ? `Status: ${status}` : "" }),
+          ...(countLabel != null ? [el("span", { className: "relation-count", textContent: countLabel })] : []))),
     ];
     if (rel.media_type === "ANIME") {
       const button = el("button", { type: "button", className: "relation-card" }, ...body);
@@ -1156,9 +1332,31 @@ window.addEventListener("popstate", () => {
   }
 });
 
+function showFactoryReset(open) {
+  $("factory-reset-offer").hidden = open;
+  $("factory-reset-form").hidden = !open;
+  $("user-select-title").hidden = open;
+  $("factory-reset-error").textContent = "";
+  $("factory-reset-confirm").value = "";
+  syncFactoryResetButton();
+  $("user-list").hidden = open;
+  $("user-empty").hidden = open || users.users.length > 0;
+  $("login-form").hidden = true;
+  $("recover-form").hidden = true;
+  $("add-user-form").hidden = true;
+  $("add-account").hidden = open;
+  $("recover-anilist-form").hidden = open || !users.anilist_recovery;
+  if (open) $("factory-reset-confirm").focus();
+}
+
 function renderUsers() {
+  showFactoryReset(false);
   $("user-list").replaceChildren(...users.users.map((user) => {
+    const label = user.anilist_linked === false ? "Reconnect AniList" : user.username;
     const button = el("button", { type: "button" }, avatarNode(user), el("strong", { textContent: user.username }));
+    if (user.anilist_linked === false) {
+      button.append(el("span", { className: "muted", textContent: label }));
+    }
     button.addEventListener("click", () => promptLogin(user));
     return el("li", {}, button);
   }));
@@ -1168,6 +1366,18 @@ function renderUsers() {
   $("recover-form").hidden = true;
   $("user-list").hidden = false;
   $("add-account").hidden = false;
+  renderAnilistRecovery();
+}
+
+function renderAnilistRecovery() {
+  const open = !!users.anilist_recovery;
+  $("recover-anilist-form").hidden = !open;
+  if (!open) return;
+  $("recover-redirect").textContent = users.redirect_uri || "";
+  $("recover-client-id").value = users.client_id || "";
+  $("recover-client-secret").value = "";
+  $("recover-secret-hint").hidden = !users.client_secret_set;
+  $("recover-anilist-error").textContent = "";
 }
 
 function showUserSelect() {
@@ -1190,12 +1400,26 @@ function promptLogin(user) {
   loginUser = user;
   $("user-list").hidden = true;
   $("add-account").hidden = true;
+  $("recover-anilist-form").hidden = true;
+  if (user.anilist_linked === false) {
+    location.href = "/auth/anilist/start";
+    return;
+  }
   if (!user.pin_set) {
     api("/api/login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ user_id: user.id, remember: false }),
-    }).then((session) => showSplash(session.account)).catch((e) => notice(e.message, true));
+    }).then(async (session) => {
+      users = await api("/api/users");
+      if (!users.onboarding_complete) {
+        setup = await api("/api/setup");
+        me = session.account;
+        showWizard(3);
+        return;
+      }
+      showSplash(session.account);
+    }).catch((e) => notice(e.message, true));
     return;
   }
   $("login-form").hidden = false;
@@ -1254,8 +1478,7 @@ function finishTotp() {
   if (next) next();
 }
 
-function renderTotpQr(otpauthUrl) {
-  const img = $("totp-qr");
+function renderTotpQr(otpauthUrl, img = $("totp-qr")) {
   img.hidden = true;
   img.removeAttribute("src");
   if (typeof qrcode !== "function" || !otpauthUrl) return;
@@ -1297,6 +1520,8 @@ async function enterApp() {
   library = await api("/api/library");
   me = library.account;
   setLang(me?.audio_lang || "sub");
+  view = "library";
+  status = "CURRENT";
   $("airing-view").hidden = true;
   $("library-view").hidden = false;
   setAppNav(true);
@@ -1304,7 +1529,8 @@ async function enterApp() {
   loadNotifications();
   if (me?.anilist?.expired) {
     notice("This AniList connection expired. Open Settings to link it again.", true);
-  } else if (me?.anilist && library.library_source !== "anilist") {
+  } else if (me?.anilist && (library.library_source !== "anilist"
+      || (library.entries.length > 0 && library.entries.every((entry) => entry.media_status == null)))) {
     await refresh();
   }
   const seriesMatch = location.pathname.match(/^\/series\/(\d+)$/);
@@ -1353,6 +1579,16 @@ async function finishSplash() {
   await enterApp();
 }
 
+function showLanding() {
+  hideAppViews();
+  $("setup-landing").hidden = false;
+  $("refresh").hidden = true;
+  $("switch-user").hidden = true;
+  $("settings-open").hidden = true;
+  $("user-menu").hidden = true;
+  setAppNav(false);
+}
+
 function showWizard(step = 1) {
   hideAppViews();
   $("wizard").hidden = false;
@@ -1369,9 +1605,9 @@ function renderWizard() {
   $("wizard-step-label").textContent = `Step ${wizardStep} of 4`;
   $("wizard-network").hidden = wizardStep !== 1;
   $("wizard-anilist").hidden = wizardStep !== 2;
-  $("wizard-user").hidden = wizardStep !== 3;
+  $("wizard-security").hidden = wizardStep !== 3;
   $("wizard-finish").hidden = wizardStep !== 4;
-  const titles = ["Identity and network", "Server AniList app", "AniList account and PIN", "Defaults and finish"];
+  const titles = ["Identity and network", "AniList app and account", "PIN and authenticator", "Defaults and finish"];
   $("wizard-title").textContent = titles[wizardStep - 1];
   if (!setup) return;
   if (wizardStep === 1) {
@@ -1383,23 +1619,28 @@ function renderWizard() {
     updateSetupUrls();
   }
   if (wizardStep === 2) {
+    const linked = !!me?.anilist_linked || !!me?.anilist;
     $("setup-client-id").value = setup.client_id || "";
     $("setup-client-secret").value = "";
     $("setup-secret-hint").hidden = !setup.client_secret_set;
     $("setup-redirect-2").textContent = setup.redirect_uri;
-  }
-  if (wizardStep === 3) {
-    const linked = !!me?.anilist_linked || !!me?.anilist;
-    const needsPinChoice = linked && !me?.pin_set;
-    $("wizard-user-existing").hidden = linked;
     $("wizard-anilist-name").hidden = !linked;
     $("wizard-anilist-name").textContent = linked ? `Connected as ${me.username}.` : "";
-    $("wizard-user-fields").hidden = !needsPinChoice;
     $("setup-link-anilist").hidden = linked;
-    $("setup-create-user").hidden = !needsPinChoice;
-    $("setup-skip-anilist").hidden = !(linked && me?.pin_set);
-    $("wizard-user-error").textContent = "";
+    $("setup-anilist-continue").hidden = !linked;
+    $("wizard-anilist-error").textContent = "";
   }
+  if (wizardStep === 3) renderSetupSecurity();
+}
+
+function renderSetupSecurity() {
+  const linked = !!me?.anilist_linked || !!me?.anilist;
+  $("wizard-security-name").textContent = linked ? `Connected as ${me.username}.` : "Connect AniList before choosing a PIN.";
+  $("wizard-user-fields").hidden = !!me?.pin_set;
+  $("setup-totp-offer").hidden = !!me?.totp_bound || !$("setup-totp-enroll").hidden;
+  $("setup-totp-status").textContent = me?.totp_bound ? "Authenticator is bound." : "No authenticator is bound yet.";
+  if (me?.totp_bound) $("setup-totp-enroll").hidden = true;
+  $("wizard-security-error").textContent = "";
 }
 
 function updateSetupUrls() {
@@ -1407,21 +1648,49 @@ function updateSetupUrls() {
   const lan = $("setup-lan").checked;
   $("setup-local-url").textContent = `http://127.0.0.1:${port}`;
   const lanUrls = (setup?.lan_urls || []).map((url) => url.replace(/:\d+$/, `:${port}`));
-  $("setup-lan-url").textContent = lan ? (lanUrls.join(" · ") || "LAN address unavailable") : "Turn on network access to share a LAN URL";
-  const host = location.hostname || "127.0.0.1";
-  const redirect = `http://${host}:${port}/auth/anilist/callback`;
-  $("setup-redirect").textContent = redirect;
+  $("setup-lan-url").textContent = lan ? (lanUrls[0] || "LAN name unavailable") : "Turn on network access to share a LAN name";
+  $("setup-lan-ip").textContent = lan ? (lanUrls[1] || "LAN address unavailable") : "Turn on network access to share a LAN address";
+  $("setup-copy-lan").hidden = !lan;
+  $("setup-copy-lan-ip").hidden = !lan;
   $("setup-restart").hidden = !(setup && (port !== setup.listen_port || lan !== (setup.listen_host === "0.0.0.0")));
   applyInstance($("setup-name").value.trim() || "Media-Svc");
 }
 
-async function copyText(value) {
-  try {
-    await navigator.clipboard.writeText(value);
+function copyText(value) {
+  if (copyWithFallback(value)) {
     notice("Copied.");
-  } catch {
-    notice("Copy failed. Select the text and copy it yourself.", true);
+    return;
   }
+  if (navigator.clipboard?.writeText) {
+    navigator.clipboard.writeText(value).then(
+      () => notice("Copied."),
+      () => notice("Copy failed. Select the text and copy it yourself.", true),
+    );
+    return;
+  }
+  notice("Copy failed. Select the text and copy it yourself.", true);
+}
+
+function copyWithFallback(value) {
+  const field = document.createElement("textarea");
+  field.value = value;
+  field.setAttribute("readonly", "");
+  field.style.position = "fixed";
+  field.style.top = "0";
+  field.style.left = "0";
+  field.style.opacity = "0";
+  document.body.appendChild(field);
+  field.focus();
+  field.select();
+  field.setSelectionRange(0, value.length);
+  let copied = false;
+  try {
+    copied = document.execCommand("copy");
+  } catch {
+    copied = false;
+  }
+  field.remove();
+  return copied;
 }
 
 async function openSettings() {
@@ -1446,15 +1715,30 @@ async function openSettings() {
   $("settings-pin").value = "";
   $("settings-remove-pin").hidden = !me?.pin_set;
   $("settings-totp").textContent = me?.totp_bound
-    ? "An authenticator is bound for PIN recovery."
-    : "No authenticator is bound. Bind one to recover a forgotten PIN.";
+    ? "An authenticator is bound. If you lose your PIN, choose Forgot PIN on the sign-in screen and enter the current 6-digit code from the app."
+    : "No authenticator is bound. Bind one if you set a PIN and want a way back in. If you lose that PIN, you can enter a 6-digit code from the app to set a new one.";
   $("settings-totp-bind").hidden = !!me?.totp_bound;
   $("settings-totp-unbind").hidden = !me?.totp_bound;
   $("settings-totp-code-label").hidden = !(me?.totp_bound && !me?.pin_set);
   $("settings-totp-code").value = "";
   $("settings-error").textContent = "";
+  renderSettingsNetwork(users);
 }
 
+function renderSettingsNetwork(info) {
+  const lan = !!info?.allow_lan;
+  const urls = info?.lan_urls || [];
+  $("settings-lan-url").textContent = lan ? (urls[0] || "LAN name unavailable") : "Turn on network access in setup to share a LAN name";
+  $("settings-lan-ip").textContent = lan ? (urls[1] || "LAN address unavailable") : "Turn on network access in setup to share a LAN address";
+  $("settings-redirect").textContent = info?.redirect_uri || "";
+  $("settings-copy-lan").hidden = !lan;
+  $("settings-copy-lan-ip").hidden = !lan;
+}
+
+$("setup-start").addEventListener("click", () => {
+  sessionStorage.setItem("media_svc_setup_started", "1");
+  showWizard(1);
+});
 $("setup-name").addEventListener("input", updateSetupUrls);
 $("setup-port").addEventListener("input", async () => {
   updateSetupUrls();
@@ -1471,8 +1755,34 @@ $("setup-port").addEventListener("input", async () => {
   }
 });
 $("setup-lan").addEventListener("change", updateSetupUrls);
-$("setup-copy-redirect").addEventListener("click", () => copyText($("setup-redirect").textContent));
 $("setup-copy-redirect-2").addEventListener("click", () => copyText($("setup-redirect-2").textContent));
+$("recover-copy-redirect").addEventListener("click", () => copyText($("recover-redirect").textContent));
+$("recover-anilist-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  $("recover-anilist-error").textContent = "";
+  try {
+    const saved = await api("/api/recover/anilist", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        client_id: $("recover-client-id").value,
+        client_secret: $("recover-client-secret").value,
+      }),
+    });
+    users.client_id = saved.client_id;
+    users.client_secret_set = saved.client_secret_set;
+    users.redirect_uri = saved.redirect_uri;
+    renderAnilistRecovery();
+    notice("AniList app saved. Choose the profile to reconnect.");
+  } catch (e) {
+    $("recover-anilist-error").textContent = e.message;
+  }
+});
+$("setup-copy-lan").addEventListener("click", () => copyText($("setup-lan-url").textContent));
+$("setup-copy-lan-ip").addEventListener("click", () => copyText($("setup-lan-ip").textContent));
+$("settings-copy-lan").addEventListener("click", () => copyText($("settings-lan-url").textContent));
+$("settings-copy-lan-ip").addEventListener("click", () => copyText($("settings-lan-ip").textContent));
+$("settings-copy-redirect").addEventListener("click", () => copyText($("settings-redirect").textContent));
 
 $("wizard-network").addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -1508,37 +1818,99 @@ $("wizard-anilist").addEventListener("submit", async (event) => {
         client_secret: $("setup-client-secret").value,
       }),
     });
-    wizardStep = 3;
-    renderWizard();
+    location.href = "/auth/anilist/start";
   } catch (e) {
     $("wizard-anilist-error").textContent = e.message;
   }
 });
 
-$("wizard-user-back").addEventListener("click", () => { wizardStep = 2; renderWizard(); });
-$("wizard-user").addEventListener("submit", async (event) => {
+$("setup-anilist-continue").addEventListener("click", () => {
+  showWizard(3);
+});
+$("wizard-security-back").addEventListener("click", () => { wizardStep = 2; renderWizard(); });
+$("wizard-security").addEventListener("submit", async (event) => {
   event.preventDefault();
-  $("wizard-user-error").textContent = "";
+  $("wizard-security-error").textContent = "";
+  if (!$("setup-totp-enroll").hidden) {
+    $("wizard-security-error").textContent = "Confirm or cancel the authenticator before continuing.";
+    return;
+  }
   try {
-    const saved = await api("/api/pin", {
+    if (!me?.pin_set) {
+      const saved = await api("/api/pin", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          pin: $("setup-password").value,
+          remember: $("setup-remember").checked,
+        }),
+      });
+      me = saved.account;
+    }
+    setup = await api("/api/setup");
+    showWizard(4);
+  } catch (e) {
+    $("wizard-security-error").textContent = e.message;
+  }
+});
+$("setup-totp-begin").addEventListener("click", async () => {
+  $("wizard-security-error").textContent = "";
+  try {
+    if (!me?.pin_set && $("setup-password").value) {
+      const saved = await api("/api/pin", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          pin: $("setup-password").value,
+          remember: $("setup-remember").checked,
+        }),
+      });
+      me = saved.account;
+    }
+    const started = await api("/api/totp/start", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    });
+    $("setup-totp-secret").textContent = started.secret;
+    $("setup-totp-otpauth").href = started.otpauth_url;
+    renderTotpQr(started.otpauth_url, $("setup-totp-qr"));
+    $("setup-totp-offer").hidden = true;
+    $("setup-totp-enroll").hidden = false;
+    $("setup-totp-pin-label").hidden = !me?.pin_set;
+    $("setup-totp-pin").value = "";
+    $("setup-totp-code").value = "";
+    $("wizard-user-fields").hidden = true;
+  } catch (e) {
+    $("wizard-security-error").textContent = e.message;
+  }
+});
+$("setup-totp-cancel").addEventListener("click", async () => {
+  await cancelTotpPending();
+  $("setup-totp-enroll").hidden = true;
+  renderSetupSecurity();
+});
+$("setup-totp-confirm").addEventListener("click", async () => {
+  $("wizard-security-error").textContent = "";
+  if (me?.pin_set && !$("setup-totp-pin").value) {
+    $("wizard-security-error").textContent = "Enter the current PIN to bind an authenticator.";
+    return;
+  }
+  try {
+    const saved = await api("/api/totp/confirm", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        pin: $("setup-password").value,
-        remember: $("setup-remember").checked,
+        code: $("setup-totp-code").value,
+        current_pin: $("setup-totp-pin").value,
       }),
     });
     me = saved.account;
-    setup = await api("/api/setup");
-    await afterAccountReady(saved.account, () => {
-      showWizard(4);
-    });
+    $("setup-totp-enroll").hidden = true;
+    renderSetupSecurity();
   } catch (e) {
-    $("wizard-user-error").textContent = e.message;
+    $("wizard-security-error").textContent = e.message;
   }
-});
-$("setup-skip-anilist").addEventListener("click", () => {
-  afterAccountReady(me, () => showWizard(4));
 });
 $("wizard-finish-back").addEventListener("click", () => { wizardStep = 3; renderWizard(); });
 $("wizard-finish").addEventListener("submit", async (event) => {
@@ -1560,6 +1932,32 @@ $("wizard-finish").addEventListener("submit", async (event) => {
   }
 });
 
+function syncFactoryResetButton() {
+  const ready = $("factory-reset-confirm").value.includes("RESET");
+  $("factory-reset-submit").classList.toggle("danger", !ready);
+  $("factory-reset-submit").classList.toggle("danger-ready", ready);
+}
+$("factory-reset-confirm").addEventListener("input", syncFactoryResetButton);
+$("factory-reset-open").addEventListener("click", () => showFactoryReset(true));
+$("factory-reset-cancel").addEventListener("click", () => {
+  showFactoryReset(false);
+  renderUsers();
+});
+$("factory-reset-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  $("factory-reset-error").textContent = "";
+  try {
+    await api("/api/factory-reset", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ confirm: $("factory-reset-confirm").value }),
+    });
+    sessionStorage.removeItem("media_svc_setup_started");
+    location.replace("/");
+  } catch (e) {
+    $("factory-reset-error").textContent = e.message;
+  }
+});
 $("login-back").addEventListener("click", () => {
   loginUser = null;
   renderUsers();
@@ -1614,7 +2012,7 @@ $("add-skip-pin").addEventListener("click", async () => {
     if (!users.onboarding_complete) {
       setup = await api("/api/setup");
       me = session.account;
-      await afterAccountReady(session.account, () => showWizard(4));
+      showWizard(3);
       return;
     }
     await afterAccountReady(session.account, () => showSplash(session.account));
@@ -1631,7 +2029,7 @@ $("add-user-form").addEventListener("submit", async (event) => {
     if (!users.onboarding_complete) {
       setup = await api("/api/setup");
       me = session.account;
-      await afterAccountReady(session.account, () => showWizard(4));
+      showWizard(3);
       return;
     }
     await afterAccountReady(session.account, () => showSplash(session.account));
@@ -1942,10 +2340,15 @@ $("switch-user").addEventListener("click", async () => {
   }
 });
 
+function paramsKeepQuery(search) {
+  const params = new URLSearchParams(search);
+  return params.has("choose") || params.has("connected") || params.has("set_pin") || params.has("auth_error");
+}
+
 async function start() {
   const params = new URLSearchParams(location.search);
   const seriesMatch = location.pathname.match(/^\/series\/(\d+)$/);
-  if (!seriesMatch) history.replaceState(null, "", "/");
+  if (!seriesMatch && !paramsKeepQuery(location.search)) history.replaceState(null, "", "/");
   pendingSeries = seriesMatch ? Number(seriesMatch[1]) : null;
   setLang("sub");
   try {
@@ -1965,12 +2368,21 @@ async function start() {
       return;
     }
     if (!users.onboarding_complete) {
-      if (!session.account && users.users.length > 0) {
+      if (!session.account && users.users.some((user) => user.anilist_linked)) {
         showUserSelect();
+        const choose = Number(params.get("choose"));
+        const picked = users.users.find((user) => user.id === choose);
+        if (picked) promptLogin(picked);
         return;
       }
       setup = await api("/api/setup");
-      showWizard(session.account || params.has("connected") || params.has("set_pin") ? 3 : 1);
+      if (session.account || params.has("connected") || params.has("set_pin")) {
+        showWizard(3);
+      } else if (sessionStorage.getItem("media_svc_setup_started") === "1") {
+        showWizard(1);
+      } else {
+        showLanding();
+      }
       if (params.has("connected")) notice("AniList connected.");
       return;
     }

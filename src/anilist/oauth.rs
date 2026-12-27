@@ -37,6 +37,10 @@ impl OAuthStates {
         let mut pending = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         pending.remove(state).filter(|item| item.issued.elapsed() < TTL).map(|item| item.local_user_id)
     }
+
+    pub fn clear(&self) {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).clear();
+    }
 }
 
 pub fn random_hex<const N: usize>() -> String {

@@ -18,6 +18,8 @@ pub struct LibraryEntry {
     pub cover_url: Option<String>,
     pub site_url: Option<String>,
     pub updated_at: i64,
+    pub media_status: Option<String>,
+    pub average_score: Option<i64>,
     /// MyAnimeList ID from AniList `idMal`. Cached in `media_mappings`, not the library row.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mal_id: Option<i64>,
@@ -40,8 +42,8 @@ pub fn replace(c: &mut Connection, user_id: i64, entries: &[LibraryEntry]) -> Re
         let mut stmt = tx.prepare(
             "INSERT OR REPLACE INTO library_entries
              (user_id, anilist_id, title_romaji, title_english, status, progress, episodes,
-              next_airing_episode, cover_url, site_url, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+              next_airing_episode, cover_url, site_url, updated_at, media_status, average_score)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
         )?;
         for e in entries {
             stmt.execute((
@@ -56,6 +58,8 @@ pub fn replace(c: &mut Connection, user_id: i64, entries: &[LibraryEntry]) -> Re
                 &e.cover_url,
                 &e.site_url,
                 e.updated_at,
+                &e.media_status,
+                e.average_score,
             ))?;
             mappings::upsert_mal(&tx, e.anilist_id, e.mal_id)?;
         }
@@ -90,8 +94,8 @@ pub fn upsert(c: &Connection, user_id: i64, e: &LibraryEntry) -> Result<()> {
     c.execute(
         "INSERT INTO library_entries
          (user_id, anilist_id, title_romaji, title_english, status, progress, episodes,
-          next_airing_episode, cover_url, site_url, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+          next_airing_episode, cover_url, site_url, updated_at, media_status, average_score)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
          ON CONFLICT(user_id, anilist_id) DO UPDATE SET
            title_romaji = excluded.title_romaji,
            title_english = excluded.title_english,
@@ -101,7 +105,9 @@ pub fn upsert(c: &Connection, user_id: i64, e: &LibraryEntry) -> Result<()> {
            next_airing_episode = excluded.next_airing_episode,
            cover_url = excluded.cover_url,
            site_url = excluded.site_url,
-           updated_at = excluded.updated_at",
+           updated_at = excluded.updated_at,
+           media_status = excluded.media_status,
+           average_score = excluded.average_score",
         (
             user_id,
             e.anilist_id,
@@ -114,6 +120,8 @@ pub fn upsert(c: &Connection, user_id: i64, e: &LibraryEntry) -> Result<()> {
             &e.cover_url,
             &e.site_url,
             e.updated_at,
+            &e.media_status,
+            e.average_score,
         ),
     )?;
     mappings::upsert_mal(c, e.anilist_id, e.mal_id)?;
@@ -128,7 +136,7 @@ pub fn upsert(c: &Connection, user_id: i64, e: &LibraryEntry) -> Result<()> {
 pub fn get(c: &Connection, user_id: i64, anilist_id: i64) -> Result<Option<LibraryEntry>> {
     let mut stmt = c.prepare(
         "SELECT anilist_id, title_romaji, title_english, status, progress, episodes,
-                next_airing_episode, cover_url, site_url, updated_at
+                next_airing_episode, cover_url, site_url, updated_at, media_status, average_score
          FROM library_entries WHERE user_id = ?1 AND anilist_id = ?2",
     )?;
     let entry = stmt
@@ -144,6 +152,8 @@ pub fn get(c: &Connection, user_id: i64, anilist_id: i64) -> Result<Option<Libra
                 cover_url: r.get(7)?,
                 site_url: r.get(8)?,
                 updated_at: r.get(9)?,
+                media_status: r.get(10)?,
+                average_score: r.get(11)?,
                 mal_id: None,
             })
         })
@@ -158,12 +168,12 @@ pub fn get(c: &Connection, user_id: i64, anilist_id: i64) -> Result<Option<Libra
 pub fn airing_sources(c: &Connection, user_id: i64, include_planning: bool) -> Result<Vec<LibraryEntry>> {
     let sql = if include_planning {
         "SELECT anilist_id, title_romaji, title_english, status, progress, episodes,
-                next_airing_episode, cover_url, site_url, updated_at
+                next_airing_episode, cover_url, site_url, updated_at, media_status, average_score
          FROM library_entries
          WHERE user_id = ?1 AND status IN ('CURRENT', 'REPEATING', 'PLANNING')"
     } else {
         "SELECT anilist_id, title_romaji, title_english, status, progress, episodes,
-                next_airing_episode, cover_url, site_url, updated_at
+                next_airing_episode, cover_url, site_url, updated_at, media_status, average_score
          FROM library_entries
          WHERE user_id = ?1 AND status IN ('CURRENT', 'REPEATING')"
     };
@@ -180,6 +190,8 @@ pub fn airing_sources(c: &Connection, user_id: i64, include_planning: bool) -> R
             cover_url: r.get(7)?,
             site_url: r.get(8)?,
             updated_at: r.get(9)?,
+            media_status: r.get(10)?,
+            average_score: r.get(11)?,
             mal_id: None,
         })
     })?;
@@ -215,7 +227,8 @@ pub fn list(c: &Connection, user_id: i64) -> Result<Vec<LibraryItem>> {
     let mut stmt = c.prepare(
         "SELECT e.anilist_id, e.title_romaji, e.title_english, e.status, e.progress, e.episodes,
                 e.next_airing_episode, e.cover_url, e.site_url, e.updated_at,
-                w.episode, w.position_secs, w.duration_secs, w.updated_at
+                w.episode, w.position_secs, w.duration_secs, w.updated_at,
+                e.media_status, e.average_score
          FROM library_entries e
          LEFT JOIN watch_state w ON w.user_id = e.user_id AND w.anilist_id = e.anilist_id
          WHERE e.user_id = ?1
@@ -244,6 +257,8 @@ pub fn list(c: &Connection, user_id: i64) -> Result<Vec<LibraryItem>> {
                 cover_url: r.get(7)?,
                 site_url: r.get(8)?,
                 updated_at: r.get(9)?,
+                media_status: r.get(14)?,
+                average_score: r.get(15)?,
                 mal_id: None,
             },
             watch_state,
@@ -270,6 +285,8 @@ mod tests {
             cover_url: None,
             site_url: None,
             updated_at: id,
+            media_status: Some("RELEASING".into()),
+            average_score: Some(80),
             mal_id: Some(id + 100),
         }
     }

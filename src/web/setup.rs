@@ -1,10 +1,11 @@
 //! First-run setup and the network details shown again from Settings.
 
-use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, UdpSocket};
+use std::net::{SocketAddr, TcpListener};
 
 use axum::{
     extract::{rejection::JsonRejection, Query, State},
     http::{HeaderMap, StatusCode},
+    response::IntoResponse,
     Json,
 };
 use serde::Deserialize;
@@ -13,7 +14,7 @@ use serde_json::{json, Value};
 use super::{error::ApiError, session, AppState};
 use crate::{
     config::CALLBACK_PATH,
-    db::{settings, users},
+    db::{reset, settings, tokens, users},
 };
 
 #[derive(Deserialize)]
@@ -85,10 +86,16 @@ pub async fn save_network(
     if !port_available(&app, host, body.port) {
         return Err(ApiError::new(StatusCode::CONFLICT, "port_in_use", "That port is already in use."));
     }
+    let current = app.settings();
     let redirect = if app.locks.redirect {
-        app.anilist_config().redirect_uri
+        current.anilist.redirect_uri.clone()
+    } else if body.port == current.port
+        && body.allow_lan == crate::mdns::lan_enabled(&current.bind_host)
+        && !current.anilist.redirect_uri.is_empty()
+    {
+        current.anilist.redirect_uri.clone()
     } else {
-        preferred_redirect(&headers, body.port, body.allow_lan)
+        preferred_redirect(&headers, &name, body.port, body.allow_lan)
     };
     app.db
         .call({
@@ -110,7 +117,25 @@ pub async fn save_network(
             settings.anilist.redirect_uri = redirect;
         }
     }
+    refresh_mdns(&app);
     Ok(Json(setup_json(&app, &headers).await?))
+}
+
+fn refresh_mdns(app: &AppState) {
+    let mut slot = app.mdns.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(advertiser) = slot.take() {
+        advertiser.stop();
+    }
+    if crate::mdns::lan_enabled(&app.listen_host) {
+        match crate::mdns::Advertiser::start(
+            &app.settings().instance_name,
+            app.listen_port,
+            crate::mdns::lan_ipv4(),
+        ) {
+            Ok(advertiser) => *slot = Some(advertiser),
+            Err(e) => tracing::warn!(error = %e, "LAN discovery is unavailable"),
+        }
+    }
 }
 
 pub async fn save_anilist(
@@ -119,6 +144,35 @@ pub async fn save_anilist(
     body: Result<Json<AniListBody>, JsonRejection>,
 ) -> Result<Json<Value>, ApiError> {
     guard_setup(&app, &headers).await?;
+    store_anilist(&app, body).await?;
+    Ok(Json(setup_json(&app, &headers).await?))
+}
+
+/// Lets the account picker replace a dead AniList app after every saved token is gone.
+pub async fn recover_status(State(app): State<AppState>) -> Result<Json<Value>, ApiError> {
+    guard_recover(&app).await?;
+    let settings = app.settings();
+    Ok(Json(json!({
+        "client_id": settings.anilist.client_id,
+        "client_secret_set": !settings.anilist.client_secret.is_empty(),
+        "credentials_locked": app.locks.client_id || app.locks.client_secret,
+        "redirect_uri": settings.anilist.redirect_uri,
+    })))
+}
+
+pub async fn recover_anilist(
+    State(app): State<AppState>,
+    body: Result<Json<AniListBody>, JsonRejection>,
+) -> Result<Json<Value>, ApiError> {
+    guard_recover(&app).await?;
+    store_anilist(&app, body).await?;
+    recover_status(State(app)).await
+}
+
+async fn store_anilist(
+    app: &AppState,
+    body: Result<Json<AniListBody>, JsonRejection>,
+) -> Result<(), ApiError> {
     let Json(body) = body.map_err(|e| ApiError::new(e.status(), "invalid_request", e.body_text()))?;
     let client_id = body.client_id.trim().to_owned();
     if client_id.is_empty() || client_id.len() > 128 {
@@ -157,7 +211,7 @@ pub async fn save_anilist(
             settings.anilist.client_secret = secret;
         }
     }
-    Ok(Json(setup_json(&app, &headers).await?))
+    Ok(())
 }
 
 pub async fn save_defaults(
@@ -198,6 +252,51 @@ pub async fn finish(State(app): State<AppState>, headers: HeaderMap) -> Result<J
     Ok(Json(json!({ "onboarding_complete": true, "account": session::account_json(&account) })))
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FactoryResetBody {
+    confirm: String,
+}
+
+/// Emergency wipe for a locked-out install. Available without a session.
+pub async fn factory_reset(
+    State(app): State<AppState>,
+    body: Result<Json<FactoryResetBody>, JsonRejection>,
+) -> Result<axum::response::Response, ApiError> {
+    let Json(body) = body.map_err(|e| ApiError::new(e.status(), "invalid_request", e.body_text()))?;
+    if body.confirm.trim() != "RESET" {
+        return Err(ApiError::bad_request("Type RESET to factory reset this install."));
+    }
+    app.db.call(|c| reset::factory_reset(c)).await?;
+    let avatars = app.data_dir.join("avatars");
+    if avatars.exists() {
+        std::fs::remove_dir_all(&avatars).map_err(|_| {
+            ApiError::new(
+                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                "reset_failed",
+                "The install was cleared, but saved pictures could not be removed.",
+            )
+        })?;
+    }
+    let key = app.db.secrets();
+    let config = app.config.clone();
+    let mut runtime = app
+        .db
+        .call(move |c| settings::load(c, &config, &key))
+        .await?;
+    settings::apply_env_locks(&mut runtime, &app.config, app.locks);
+    *app.settings_lock() = runtime;
+    app.discover_cache.clear();
+    app.oauth_states.clear();
+    refresh_mdns(&app);
+    tracing::warn!("factory reset returned this install to first-run setup");
+    let mut response = axum::Json(json!({ "onboarding_complete": false })).into_response();
+    response
+        .headers_mut()
+        .append(axum::http::header::SET_COOKIE, session::clear_cookie());
+    Ok(response)
+}
+
 pub async fn reopen(State(app): State<AppState>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
     session::require_account(&app, &headers).await?;
     app.db.call(|c| settings::mark_incomplete(c)).await?;
@@ -210,8 +309,28 @@ async fn guard_setup(app: &AppState, headers: &HeaderMap) -> Result<(), ApiError
         return Err(ApiError::new(StatusCode::FORBIDDEN, "setup_complete", "Setup is already finished."));
     }
     let users = app.db.call(|c| users::count(c)).await?;
-    if users > 0 && session::session_user(app, headers).await?.is_none() {
+    let tokens = app.db.call(|c| tokens::count(c)).await?;
+    if users > 0 && tokens > 0 && session::session_user(app, headers).await?.is_none() {
         return Err(ApiError::new(StatusCode::UNAUTHORIZED, "no_session", "Sign in first."));
+    }
+    Ok(())
+}
+
+async fn guard_recover(app: &AppState) -> Result<(), ApiError> {
+    if !app.settings().onboarding_complete {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "setup_required",
+            "Finish setup before recovering the AniList app.",
+        ));
+    }
+    let tokens = app.db.call(|c| tokens::count(c)).await?;
+    if tokens > 0 {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "recovery_closed",
+            "Sign in and re-run setup to change the AniList app.",
+        ));
     }
     Ok(())
 }
@@ -219,12 +338,13 @@ async fn guard_setup(app: &AppState, headers: &HeaderMap) -> Result<(), ApiError
 async fn setup_json(app: &AppState, headers: &HeaderMap) -> Result<Value, ApiError> {
     let settings = app.settings();
     let users = app.db.call(|c| users::list(c)).await?;
-    let allow_lan = settings.bind_host == "0.0.0.0" || settings.bind_host == "::";
+    let allow_lan = crate::mdns::lan_enabled(&settings.bind_host);
     let restart_required = settings.bind_host != app.listen_host || settings.port != app.listen_port;
     let host_header = request_host(headers);
     Ok(json!({
         "onboarding_complete": settings.onboarding_complete,
         "instance_name": settings.instance_name,
+        "mdns_host": crate::mdns::host(&settings.instance_name),
         "port": settings.port,
         "allow_lan": allow_lan,
         "listen_host": app.listen_host,
@@ -233,12 +353,8 @@ async fn setup_json(app: &AppState, headers: &HeaderMap) -> Result<Value, ApiErr
         "bind_locked": app.locks.bind,
         "credentials_locked": app.locks.client_id || app.locks.client_secret,
         "local_url": format!("http://127.0.0.1:{}", settings.port),
-        "lan_urls": lan_urls(settings.port),
-        "redirect_uri": if app.locks.redirect {
-            settings.anilist.redirect_uri.clone()
-        } else {
-            preferred_redirect(headers, settings.port, allow_lan)
-        },
+        "lan_urls": lan_urls(&settings.instance_name, settings.port),
+        "redirect_uri": settings.anilist.redirect_uri.clone(),
         "request_host": host_header,
         "client_id": settings.anilist.client_id,
         "client_secret_set": !settings.anilist.client_secret.is_empty(),
@@ -248,17 +364,15 @@ async fn setup_json(app: &AppState, headers: &HeaderMap) -> Result<Value, ApiErr
     }))
 }
 
-fn preferred_redirect(headers: &HeaderMap, port: u16, allow_lan: bool) -> String {
+fn preferred_redirect(headers: &HeaderMap, instance_name: &str, port: u16, allow_lan: bool) -> String {
     if let Some(host) = request_host(headers) {
         let host = host.split(':').next().unwrap_or(&host);
-        if !host.is_empty() {
+        if !host.is_empty() && host != "127.0.0.1" && host != "localhost" {
             return format!("http://{host}:{port}{CALLBACK_PATH}");
         }
     }
     if allow_lan {
-        if let Some(ip) = lan_ipv4() {
-            return format!("http://{ip}:{port}{CALLBACK_PATH}");
-        }
+        return format!("http://{}:{port}{CALLBACK_PATH}", crate::mdns::host(instance_name));
     }
     format!("http://127.0.0.1:{port}{CALLBACK_PATH}")
 }
@@ -267,32 +381,12 @@ fn request_host(headers: &HeaderMap) -> Option<String> {
     headers.get(axum::http::header::HOST)?.to_str().ok().map(str::to_owned)
 }
 
-fn lan_urls(port: u16) -> Vec<String> {
-    let mut urls = Vec::new();
-    if let Some(host) = local_hostname() {
-        urls.push(format!("http://{host}.local:{port}"));
-    }
-    if let Some(ip) = lan_ipv4() {
+fn lan_urls(instance_name: &str, port: u16) -> Vec<String> {
+    let mut urls = vec![format!("http://{}:{port}", crate::mdns::host(instance_name))];
+    if let Some(ip) = crate::mdns::lan_ipv4() {
         urls.push(format!("http://{ip}:{port}"));
     }
     urls
-}
-
-fn local_hostname() -> Option<String> {
-    std::env::var("COMPUTERNAME")
-        .or_else(|_| std::env::var("HOSTNAME"))
-        .ok()
-        .map(|name| name.trim().to_ascii_lowercase())
-        .filter(|name| !name.is_empty())
-}
-
-fn lan_ipv4() -> Option<Ipv4Addr> {
-    let socket = UdpSocket::bind("0.0.0.0:0").ok()?;
-    socket.connect("1.1.1.1:80").ok()?;
-    match socket.local_addr().ok()?.ip() {
-        IpAddr::V4(ip) if !ip.is_loopback() && !ip.is_unspecified() => Some(ip),
-        _ => None,
-    }
 }
 
 fn port_available(app: &AppState, host: &str, port: u16) -> bool {

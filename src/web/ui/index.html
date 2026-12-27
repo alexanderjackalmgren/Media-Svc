@@ -46,6 +46,15 @@
 
   <main>
     <p id="notice" role="status" hidden></p>
+    <section id="setup-landing" class="panel setup-landing" hidden>
+      <img class="login-logo" src="/logo.png" alt="">
+      <h2>Welcome to Media-Svc</h2>
+      <p>Media-Svc is a small website for your home. Open it on a phone, TV, or computer on the same Wi-Fi, browse your anime list, play episodes, and keep watch progress in sync with AniList.</p>
+      <p class="muted">Setup takes a few minutes. You will name this install, connect AniList, choose an optional PIN, and set a few playback defaults.</p>
+      <div class="user-actions">
+        <button id="setup-start" type="button" class="primary">Let's get started</button>
+      </div>
+    </section>
     <section id="wizard" class="panel" hidden>
       <p class="section-label" id="wizard-step-label">Step 1 of 4</p>
       <h2 id="wizard-title">Identity and network</h2>
@@ -55,8 +64,9 @@
         <p id="setup-port-status" class="muted"></p>
         <label class="remember-user"><input id="setup-lan" type="checkbox"> Allow other network devices to connect</label>
         <p>Local URL: <code id="setup-local-url"></code></p>
-        <p>LAN URL: <code id="setup-lan-url"></code></p>
-        <p>AniList redirect URI: <code id="setup-redirect"></code> <button id="setup-copy-redirect" type="button">Copy</button></p>
+        <p>LAN name: <code id="setup-lan-url"></code> <button id="setup-copy-lan" type="button">Copy</button></p>
+        <p>LAN address: <code id="setup-lan-ip"></code> <button id="setup-copy-lan-ip" type="button">Copy</button></p>
+        <p class="muted">If a phone cannot open the name, use the numeric address.</p>
         <p id="setup-restart" class="muted" hidden>Changing the bind address or port takes effect after Media-Svc restarts.</p>
         <p id="wizard-network-error" class="error" role="alert"></p>
         <button type="submit" class="primary">Continue</button>
@@ -73,26 +83,45 @@
         <label>Client ID <input id="setup-client-id" maxlength="128" autocomplete="off" spellcheck="false"></label>
         <label>Client Secret <input id="setup-client-secret" type="password" maxlength="256" autocomplete="new-password"></label>
         <p id="setup-secret-hint" class="muted" hidden>A client secret is already saved. Leave this blank to keep it.</p>
+        <p class="muted">Connect AniList after the client is saved. The profile uses that account name.</p>
+        <p id="wizard-anilist-name" hidden></p>
         <p id="wizard-anilist-error" class="error" role="alert"></p>
         <div class="user-actions">
           <button id="wizard-anilist-back" type="button">Back</button>
-          <button type="submit" class="primary">Continue</button>
+          <button id="setup-link-anilist" type="submit" class="primary">Connect AniList</button>
+          <button id="setup-anilist-continue" type="button" class="primary" hidden>Continue</button>
         </div>
       </form>
-      <form id="wizard-user" class="wizard-panel" hidden>
-        <p class="muted" id="wizard-user-existing">Connect AniList. The profile uses that account name. A PIN is optional.</p>
-        <p id="wizard-anilist-name" hidden></p>
-        <div id="wizard-user-fields" hidden>
+      <form id="wizard-security" class="wizard-panel" hidden>
+        <p id="wizard-security-name" class="muted"></p>
+        <div id="wizard-user-fields">
           <label>PIN, optional <input id="setup-password" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password"></label>
           <p class="muted">Leave the PIN blank to sign in with no PIN. A PIN must be 4 to 8 digits.</p>
           <label class="remember-user"><input id="setup-remember" type="checkbox" checked> Remember me on this browser</label>
         </div>
-        <p id="wizard-user-error" class="error" role="alert"></p>
+        <p class="muted">A PIN is optional. Bind an authenticator app if you set a PIN and want a way back in later. If you lose that PIN, choose Forgot PIN on the sign-in screen and enter the current 6-digit code from the app. You can then set a new PIN, or leave the PIN blank.</p>
+        <div id="setup-totp-offer">
+          <p id="setup-totp-status" class="muted">No authenticator is bound yet.</p>
+          <div class="user-actions">
+            <button id="setup-totp-begin" type="button">Bind authenticator</button>
+          </div>
+        </div>
+        <div id="setup-totp-enroll" hidden>
+          <p class="muted">Scan this QR code with Authy or another authenticator app, then enter the 6-digit code.</p>
+          <img id="setup-totp-qr" alt="Authenticator QR code" width="220" height="220">
+          <p class="totp-secret-line"><code id="setup-totp-secret"></code></p>
+          <p class="totp-manual"><a id="setup-totp-otpauth" href="#">Open in authenticator</a></p>
+          <label id="setup-totp-pin-label">Current PIN <input id="setup-totp-pin" type="password" inputmode="numeric" maxlength="8" autocomplete="current-password"></label>
+          <label>Authenticator code <input id="setup-totp-code" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></label>
+          <div class="user-actions">
+            <button id="setup-totp-cancel" type="button">Cancel</button>
+            <button id="setup-totp-confirm" type="button" class="primary">Confirm authenticator</button>
+          </div>
+        </div>
+        <p id="wizard-security-error" class="error" role="alert"></p>
         <div class="user-actions">
-          <button id="wizard-user-back" type="button">Back</button>
-          <a id="setup-link-anilist" class="button primary" href="/auth/anilist/start">Connect AniList</a>
-          <button id="setup-create-user" type="submit" class="primary" hidden>Continue</button>
-          <button id="setup-skip-anilist" type="button" hidden>Continue</button>
+          <button id="wizard-security-back" type="button">Back</button>
+          <button id="setup-security-continue" type="submit" class="primary">Continue</button>
         </div>
       </form>
       <form id="wizard-finish" class="wizard-panel" hidden>
@@ -102,8 +131,11 @@
             <option value="dub">Dub</option>
           </select>
         </label>
-        <label>Auto-sync completion <input id="setup-threshold" type="number" min="50" max="95" step="1" value="80">%</label>
-        <p class="muted">Switching to dub on the player saves that choice on your profile. Progress syncs once playback crosses this threshold.</p>
+        <p class="muted">This is the audio used when an episode starts. Sub plays the original language with subtitles. Dub plays the translated voice track. You can still switch while watching.</p>
+        <label>Auto-sync completion
+          <input id="setup-threshold" type="number" min="50" max="95" step="1" value="80">
+        </label>
+        <p class="muted">Enter a percentage from 50 to 95. When you have watched that much of an episode, Media-Svc marks it watched and updates your AniList progress. 80 means the episode counts as finished once you are most of the way through, so you do not have to sit through the credits. A lower number updates AniList sooner. A higher number waits until you are closer to the end. You can change this later in Settings.</p>
         <p id="wizard-finish-error" class="error" role="alert"></p>
         <div class="user-actions">
           <button id="wizard-finish-back" type="button">Back</button>
@@ -113,7 +145,7 @@
     </section>
     <section id="totp-setup" class="panel" hidden>
       <h2 id="totp-setup-title">Optional PIN recovery</h2>
-      <p class="muted">Bind an authenticator app if you want a way back in when the PIN is forgotten.</p>
+      <p class="muted">Bind an authenticator app if you set a PIN and want a way back in later. If you lose that PIN, choose Forgot PIN on the sign-in screen and enter the current 6-digit code from the app. You can then set a new PIN, or leave the PIN blank.</p>
       <label id="totp-pin-label">Current PIN <input id="totp-current-pin" type="password" inputmode="numeric" maxlength="8" autocomplete="current-password"></label>
       <p id="totp-offer-error" class="error" role="alert"></p>
       <div id="totp-offer" class="user-actions">
@@ -138,14 +170,30 @@
       <img id="splash-avatar" alt="">
       <div id="splash-fallback" class="avatar-fallback" hidden></div>
       <h2 id="splash-text"></h2>
-      <p class="muted">Click to continue</p>
+      <p class="muted">Logging in</p>
     </section>
     <section id="user-select" class="panel" hidden>
       <img class="login-logo" src="/logo.png" alt="">
-      <h2>Who’s watching?</h2>
-      <p class="muted">Choose an AniList account. Accounts with a PIN ask for it first.</p>
+      <h2 id="user-select-title">Who’s watching?</h2>
       <ul id="user-list" class="user-grid"></ul>
       <p id="user-empty" class="muted" hidden>No accounts are stored yet.</p>
+      <form id="recover-anilist-form" hidden>
+        <h3>Reconnect AniList</h3>
+        <p class="muted">This install still has a profile, but AniList sign-in is broken. The saved API client may have been removed. Create a new client, paste the redirect URI, then save the new Client ID and secret.</p>
+        <ol class="setup-steps">
+          <li>Open <a href="https://anilist.co/settings/developer" target="_blank" rel="noopener noreferrer">anilist.co/settings/developer</a> and create an API client.</li>
+          <li>Paste the redirect URI below into the client.</li>
+          <li>Copy the Client ID and Client Secret into the fields here.</li>
+        </ol>
+        <p>Redirect URI: <code id="recover-redirect"></code> <button id="recover-copy-redirect" type="button">Copy</button></p>
+        <label>Client ID <input id="recover-client-id" maxlength="128" autocomplete="off" spellcheck="false"></label>
+        <label>Client Secret <input id="recover-client-secret" type="password" maxlength="256" autocomplete="new-password"></label>
+        <p id="recover-secret-hint" class="muted" hidden>A client secret is already saved. Leave this blank to keep it.</p>
+        <p id="recover-anilist-error" class="error" role="alert"></p>
+        <div class="user-actions">
+          <button type="submit" class="primary">Save AniList app</button>
+        </div>
+      </form>
       <form id="login-form" hidden>
         <p id="login-name"></p>
         <label>PIN <input id="login-password" type="password" inputmode="numeric" minlength="4" maxlength="8" pattern="[0-9]{4,8}" autocomplete="current-password"></label>
@@ -160,6 +208,7 @@
       <form id="recover-form" hidden>
         <h3>Recover PIN</h3>
         <p id="recover-name" class="muted"></p>
+        <p class="muted">Enter the current 6-digit code from your authenticator app to sign back in. Then choose a new PIN, or leave the PIN blank.</p>
         <label>Authenticator code <input id="recover-code" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" autocomplete="one-time-code" required></label>
         <label>New PIN, optional <input id="recover-pin" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password"></label>
         <p class="muted">Leave the new PIN blank to remove it. A PIN must be 4 to 8 digits.</p>
@@ -186,6 +235,21 @@
       <div class="user-actions">
         <a id="add-account" class="button primary" href="/auth/anilist/start">Add AniList account</a>
       </div>
+      <div id="factory-reset-offer" class="factory-reset">
+        <p class="muted">Lost your pin?</p>
+        <button id="factory-reset-open" type="button">Factory reset</button>
+      </div>
+      <form id="factory-reset-form" class="factory-reset" hidden>
+        <h3>Factory reset</h3>
+        <p>This removes user accounts, PINs, authenticator connections, AniList connections, and local cache and database entries. After the reset, Media-Svc opens the first-run welcome page.</p>
+        <label class="factory-reset-confirm" for="factory-reset-confirm">Type RESET to confirm</label>
+        <input id="factory-reset-confirm" maxlength="16" autocomplete="off" spellcheck="false">
+        <p id="factory-reset-error" class="error" role="alert"></p>
+        <div class="user-actions">
+          <button id="factory-reset-cancel" type="button">Cancel</button>
+          <button id="factory-reset-submit" type="submit" class="danger">Reset all accounts</button>
+        </div>
+      </form>
     </section>
     <section id="settings-view" class="panel" hidden>
       <div class="settings-head">
@@ -221,6 +285,10 @@
       </div>
       <details class="settings-advanced">
         <summary>Server / Advanced</summary>
+        <p>LAN name: <code id="settings-lan-url"></code> <button id="settings-copy-lan" type="button">Copy</button></p>
+        <p>LAN address: <code id="settings-lan-ip"></code> <button id="settings-copy-lan-ip" type="button">Copy</button></p>
+        <p>AniList return address: <code id="settings-redirect"></code> <button id="settings-copy-redirect" type="button">Copy</button></p>
+        <p class="muted">If a phone cannot open the name, use the numeric address. On Windows, allow the website port and LAN discovery.</p>
         <p class="muted">Run the first-run wizard again to change the instance name, port, or server AniList app.</p>
         <button id="settings-rerun" type="button">Re-run setup wizard</button>
       </details>
@@ -349,16 +417,41 @@
         <button id="discover-filters-toggle" type="button" aria-expanded="false" aria-controls="discover-filters">Filters</button>
       </div>
       <div id="discover-filters" hidden>
-        <div>
-          <h3 class="section-label">Genres</h3>
-          <div id="discover-genres" class="filter-chips" role="group" aria-label="Genres"></div>
-        </div>
-        <div>
-          <h3 class="section-label">Tags</h3>
-          <div id="discover-selected-tags" class="filter-chips" hidden></div>
-          <input id="discover-tag-search" type="search" placeholder="Search tags" aria-label="Search tags" maxlength="80">
-          <div id="discover-tags" class="tag-list" role="listbox" aria-label="Tags" aria-multiselectable="true"></div>
-        </div>
+        <section class="filter-block">
+          <div class="filter-block-head">
+            <h3 class="section-label">Genres</h3>
+            <p id="discover-genre-hint" class="muted"></p>
+          </div>
+          <div class="filter-split">
+            <div class="filter-source">
+              <div id="discover-genres" class="filter-chips filter-scroll" role="group" aria-label="Genres"></div>
+              <p id="discover-genre-scroll-hint" class="scroll-hint" hidden>Scroll for more genres</p>
+            </div>
+            <aside id="discover-selected-genres" class="filter-selected" aria-label="Selected genres">
+              <p class="section-label">Selected</p>
+              <div id="discover-selected-genre-list" class="filter-chips"></div>
+              <p id="discover-selected-genre-empty" class="muted">Click a genre to add it here</p>
+            </aside>
+          </div>
+        </section>
+        <section class="filter-block">
+          <div class="filter-block-head">
+            <h3 class="section-label">Tags</h3>
+            <p id="discover-tag-hint" class="muted"></p>
+          </div>
+          <div class="filter-split filter-split-tags">
+            <div class="filter-source">
+              <input id="discover-tag-search" type="search" placeholder="Search tags" aria-label="Search tags" maxlength="80">
+              <div id="discover-tags" class="tag-list filter-scroll" role="listbox" aria-label="Tags" aria-multiselectable="true"></div>
+              <p id="discover-tag-scroll-hint" class="scroll-hint">Scroll the list for more tags</p>
+            </div>
+            <aside id="discover-selected-tags" class="filter-selected" aria-label="Selected tags">
+              <p class="section-label">Selected</p>
+              <div id="discover-selected-tag-list" class="filter-chips"></div>
+              <p id="discover-selected-tag-empty" class="muted">Click a tag to add it here</p>
+            </aside>
+          </div>
+        </section>
       </div>
       <div id="discover-active" hidden>
         <div id="discover-pills" class="filter-pills"></div>
@@ -366,6 +459,7 @@
       </div>
       <ul id="grid"></ul>
       <ul id="discover-grid" hidden></ul>
+      <p id="discover-more" class="muted" hidden></p>
       <p id="empty" class="muted" hidden></p>
     </div>
   </main>

@@ -7,6 +7,7 @@ pub mod library;
 pub mod mappings;
 pub mod outbox;
 pub mod overrides;
+pub mod reset;
 pub mod series;
 pub mod sessions;
 pub mod settings;
@@ -40,6 +41,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0010_totp.sql"),
     include_str!("migrations/0011_airing.sql"),
     include_str!("migrations/0012_tunnel_playback.sql"),
+    include_str!("migrations/0013_library_media_meta.sql"),
 ];
 
 #[derive(Debug)]
