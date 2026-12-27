@@ -26,6 +26,7 @@ pub struct CallbackParams {
 pub async fn start(State(app): State<AppState>, headers: HeaderMap) -> Redirect {
     let cfg = app.anilist_config();
     if !cfg.is_configured() {
+        app.credential_retry.store(true, std::sync::atomic::Ordering::Relaxed);
         return failed("not_configured");
     }
     let local_id = session::session_user(&app, &headers)
@@ -33,11 +34,19 @@ pub async fn start(State(app): State<AppState>, headers: HeaderMap) -> Redirect 
         .ok()
         .flatten()
         .map(|account| account.local_id());
-    Redirect::to(&anilist::authorize_url(&cfg, &app.oauth_states.issue(local_id)))
+    let now = now_secs();
+    let Ok(state) = app.db.call(move |c| crate::db::oauth::issue(c, local_id, now)).await else {
+        return failed("anilist_error");
+    };
+    Redirect::to(&anilist::authorize_url(&cfg, &state))
 }
 
 pub async fn callback(State(app): State<AppState>, Query(params): Query<CallbackParams>) -> Response {
-    let Some(local_user_id) = params.state.as_deref().and_then(|s| app.oauth_states.consume(s)) else {
+    let Some(state) = params.state.as_deref().map(str::to_owned) else {
+        return failed("state_invalid").into_response();
+    };
+    let now = now_secs();
+    let Ok(Some(local_user_id)) = app.db.call(move |c| crate::db::oauth::consume(c, &state, now)).await else {
         return failed("state_invalid").into_response();
     };
     let code = match (params.code, params.error) {
@@ -57,6 +66,9 @@ pub async fn callback(State(app): State<AppState>, Query(params): Query<Callback
         }
         Err(e) => {
             tracing::warn!(code = e.code, message = %e.message, "AniList connection failed");
+            if e.code == "anilist_unauthorized" || e.code == "not_configured" {
+                app.credential_retry.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
             failed(e.code).into_response()
         }
     }
@@ -125,6 +137,7 @@ async fn connect(app: &AppState, code: &str, local_user_id: Option<i64>) -> Resu
     if let Err(e) = super::library::pull(app, local_id).await {
         tracing::warn!(code = e.code, "AniList connected, but the library cache was not updated");
     }
+    app.credential_retry.store(false, std::sync::atomic::Ordering::Relaxed);
     if local_user_id.is_none() && pin_set {
         return Ok(ConnectResult::NeedsPin { user_id: local_id });
     }
@@ -134,4 +147,8 @@ async fn connect(app: &AppState, code: &str, local_user_id: Option<i64>) -> Resu
 
 fn failed(code: &str) -> Redirect {
     Redirect::to(&format!("/?auth_error={code}"))
+}
+
+fn now_secs() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }

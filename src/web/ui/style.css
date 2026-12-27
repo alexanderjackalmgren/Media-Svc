@@ -75,11 +75,13 @@ code { overflow-wrap: anywhere; color: var(--text-secondary); }
 .update-banner {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
+  flex-wrap: wrap;
   gap: 12px;
   padding: 10px 22px;
   background: var(--accent-soft);
   border-bottom: 1px solid var(--border-subtle);
+  text-align: center;
 }
 .update-banner p { font-weight: 600; }
 .update-banner button { white-space: nowrap; }
@@ -104,19 +106,27 @@ code { overflow-wrap: anywhere; color: var(--text-secondary); }
   align-items: center;
   gap: 10px;
   justify-self: start;
+  width: max-content;
   min-width: 0;
   max-width: 100%;
   min-height: 40px;
-  padding: 0;
+  padding: 4px 12px 4px 6px;
   border: 0;
-  background: none;
+  border-radius: 999px;
+  background: transparent;
   color: var(--text-primary);
   font-weight: 700;
   letter-spacing: -0.02em;
   cursor: pointer;
 }
 
+.brand:hover,
+.brand:focus-visible {
+  background: var(--bg-surface-hover);
+}
+
 #instance-name {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -148,19 +158,24 @@ code { overflow-wrap: anywhere; color: var(--text-secondary); }
   text-align: center;
 }
 
-#totp-enroll {
+#totp-enroll,
+#setup-totp-enroll {
   display: grid;
-  gap: 12px;
+  gap: 1rem;
   justify-items: center;
   text-align: center;
 }
 
-#totp-enroll label {
+#totp-enroll label,
+#setup-totp-enroll label,
+#totp-enroll .copy-row,
+#setup-totp-enroll .copy-row {
   width: 100%;
   text-align: left;
 }
 
-#totp-enroll .user-actions {
+#totp-enroll .user-actions,
+#setup-totp-enroll .user-actions {
   justify-content: center;
 }
 
@@ -219,8 +234,8 @@ code { overflow-wrap: anywhere; color: var(--text-secondary); }
 
 .factory-reset {
   display: grid;
-  gap: 10px;
-  margin-top: 18px;
+  gap: 1rem;
+  margin-top: 8px;
   justify-items: center;
   text-align: center;
 }
@@ -489,9 +504,10 @@ body.series-open #notice {
 #login-form,
 #add-user-form,
 #recover-form,
+#recover-anilist-form,
 #override-form {
   display: grid;
-  gap: 12px;
+  gap: 1rem;
 }
 
 #wizard,
@@ -509,7 +525,7 @@ body.series-open #notice {
 #totp-setup,
 #setup-landing {
   margin: 12px auto 0;
-  padding: 22px;
+  padding: 1.25rem;
   border-radius: var(--radius-card);
   background: var(--bg-surface);
 }
@@ -562,7 +578,7 @@ body.series-open #notice {
 .preset-gold { background: #8a6230; }
 .preset-slate { background: #44515a; }
 
-.wizard-panel { display: grid; gap: 12px; }
+.wizard-panel { display: grid; gap: 1rem; }
 .wizard-panel label,
 #settings-view label,
 #login-form label,
@@ -579,40 +595,94 @@ body.series-open #notice {
 }
 
 .setup-steps { margin: 0; padding-left: 1.2rem; color: var(--text-secondary); }
-.settings-update {
-  display: grid;
-  gap: 10px;
-  border-radius: var(--radius-control);
-  padding: 10px 12px;
-  background: var(--bg-canvas);
+.settings-card input:not([type="checkbox"]),
+.settings-card select {
+  width: 100%;
 }
+.settings-card input[type="checkbox"] {
+  width: auto;
+  min-height: 0;
+  padding: 0;
+}
+.settings-card,
+.settings-update,
 .settings-advanced {
-  border-radius: var(--radius-control);
-  padding: 10px 12px;
+  display: grid;
+  gap: 1rem;
+  padding: 1.25rem;
+  border-radius: var(--radius-card);
   background: var(--bg-canvas);
 }
 .settings-advanced summary { cursor: pointer; color: var(--text-secondary); }
-.settings-advanced {
+.settings-advanced-body {
   display: grid;
-  gap: 10px;
+  gap: 1.25rem;
+  margin-top: 1rem;
 }
-.settings-address {
+.copy-row {
+  display: grid;
+  gap: 0.4rem;
+  min-width: 0;
+  width: 100%;
+  text-align: left;
+}
+.settings-note {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+.copy-field {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: 4px 10px;
   align-items: center;
-}
-.settings-address span {
-  grid-column: 1 / -1;
-  color: var(--text-secondary);
-  font-size: 0.875rem;
-}
-.settings-address code {
+  gap: 8px;
   min-width: 0;
+  min-height: 42px;
+  padding: 4px 4px 4px 12px;
+  border-radius: 10px;
+  background: var(--bg-canvas);
+  box-shadow: inset 0 0 0 1px var(--border-subtle);
 }
-.settings-address button {
+.copy-field code {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-primary);
+  font: 0.82rem/1.4 ui-monospace, Consolas, monospace;
+  user-select: text;
+}
+.copy-field.wrap code {
+  overflow: visible;
+  text-overflow: unset;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  letter-spacing: 0.04em;
+}
+.copy-field button {
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: var(--bg-surface-hover);
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+  font-weight: 600;
   white-space: nowrap;
 }
+.copy-field button:hover { color: var(--text-primary); }
+.copy-field button.copied,
+.copy-field button.copied:hover {
+  background: rgba(45, 212, 191, 0.12);
+  color: #2dd4bf;
+}
+.settings-advanced-foot {
+  display: grid;
+  gap: 0.85rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border-subtle);
+}
+.settings-advanced-foot .user-actions { justify-content: flex-start; }
+.settings-advanced-foot button { flex: none; }
 
 .user-grid {
   list-style: none;
@@ -639,6 +709,7 @@ body.series-open #notice {
   gap: 8px;
   color: var(--text-primary) !important;
 }
+.remember-user[hidden] { display: none !important; }
 
 .user-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 
@@ -1001,6 +1072,123 @@ a:focus-visible {
   color: var(--score);
 }
 
+.friend-pill {
+  position: absolute;
+  z-index: 3;
+  top: 6px;
+  left: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 22px;
+  padding: 0 6px 0 4px;
+  border-radius: 999px;
+  background: rgb(11 13 18 / 0.72);
+  color: var(--text-primary);
+  backdrop-filter: blur(6px);
+  pointer-events: auto;
+}
+
+.friend-pill img,
+.poster .friend-pill img,
+.card .friend-pill img,
+.discover-card .friend-pill img,
+.relation-card .friend-pill img {
+  display: block;
+  width: 12px;
+  height: 12px;
+  aspect-ratio: auto;
+  object-fit: contain;
+  background: transparent;
+  border-radius: 0;
+}
+
+.friend-count {
+  font-size: 0.68rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.friend-tip {
+  display: none;
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 4;
+  min-width: 108px;
+  max-width: 148px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: rgb(11 13 18 / 0.92);
+  color: var(--text-primary);
+  box-shadow: 0 8px 18px rgb(0 0 0 / 0.28);
+  pointer-events: none;
+}
+
+.friend-tip-label,
+.series-friend-list-label {
+  display: block;
+  color: var(--text-muted);
+  font-size: 0.62rem;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.friend-tip-names {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.72rem;
+  font-weight: 650;
+  line-height: 1.3;
+  white-space: normal;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .friend-pill:hover .friend-tip,
+  .friend-pill:focus-visible .friend-tip { display: block; }
+}
+
+.series-cover-col {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+  min-width: 0;
+}
+
+.series-friend-list {
+  min-width: 0;
+}
+
+.series-friend-list ul {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.series-friend-list li {
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: 0.74rem;
+  font-weight: 650;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.series-share {
+  position: absolute;
+  z-index: 2;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  min-height: 32px;
+  padding: 4px 10px;
+  background: rgb(11 13 18 / 0.78);
+  backdrop-filter: blur(6px);
+}
+
 #grid .title,
 #discover-grid .title { -webkit-line-clamp: 3; }
 
@@ -1039,7 +1227,7 @@ a:focus-visible {
 
 dialog {
   width: min(520px, calc(100vw - 32px));
-  padding: 20px;
+  padding: 1.25rem;
   border: 0;
   border-radius: var(--radius-card);
   background: var(--bg-surface);
@@ -1048,12 +1236,16 @@ dialog {
 
 dialog::backdrop { background: rgb(0 0 0 / 0.62); }
 #dialog-sources { padding: 0; list-style: none; overflow-wrap: anywhere; color: var(--text-secondary); }
-#source-form, .dialog-play { display: grid; gap: 12px; }
+#source-form, .dialog-play { display: grid; gap: 1rem; }
 #source-form input, #source-form select, #override-form input, #override-form select, .dialog-play input { width: 100%; }
-#source-error, #list-dialog-error { margin: 0; }
-#source-error:empty, #list-dialog-error:empty { display: none; }
-#list-dialog { width: min(360px, calc(100vw - 32px)); }
-#list-dialog h2 { margin-bottom: 6px; }
+#source-error, #list-dialog-error, #share-dialog-error { margin: 0; }
+#source-error:empty, #list-dialog-error:empty, #share-dialog-error:empty { display: none; }
+#list-dialog, #share-dialog { width: min(420px, calc(100vw - 32px)); }
+#list-dialog h2, #share-dialog h2 { margin-bottom: 6px; }
+#share-form { display: grid; gap: 1rem; margin-top: 1rem; }
+#share-form label { display: grid; gap: 6px; }
+#share-form select, #share-form textarea { width: 100%; }
+#share-form textarea { min-height: 120px; resize: vertical; }
 .list-choices {
   display: grid;
   gap: 8px;
@@ -1135,14 +1327,20 @@ dialog::backdrop { background: rgb(0 0 0 / 0.62); }
   align-items: start;
 }
 
+.series-poster {
+  width: 100%;
+  box-shadow: var(--shadow-poster);
+}
+
 #series-cover {
   width: 100%;
   aspect-ratio: 2 / 3;
   object-fit: cover;
   border-radius: var(--radius-card);
   background: var(--bg-surface);
-  box-shadow: var(--shadow-poster);
 }
+
+.series-poster::after { display: none; }
 
 .series-main { display: grid; gap: 10px; align-content: start; }
 
@@ -1319,6 +1517,19 @@ dialog::backdrop { background: rgb(0 0 0 / 0.62); }
   border-radius: 10px;
 }
 .relation-card .poster::after { display: none; }
+.relation-card .friend-pill {
+  top: 2px;
+  left: 2px;
+  height: 14px;
+  padding: 0 3px 0 2px;
+  gap: 2px;
+}
+.relation-card .friend-pill img {
+  width: 8px;
+  height: 8px;
+}
+.relation-card .friend-count { font-size: 0.52rem; }
+.relation-card .friend-tip { display: none; }
 .relation-body {
   display: grid;
   gap: 2px;
@@ -1398,13 +1609,19 @@ dialog::backdrop { background: rgb(0 0 0 / 0.62); }
   .nav-pills button { min-height: 30px; padding: 0 10px; font-size: 0.82rem; }
   main, .series-shell { padding-left: 14px; padding-right: 14px; }
   .series-layout { grid-template-columns: 1fr; }
-  #series-cover { max-width: 180px; }
+  .series-cover-col { max-width: 180px; }
   .series-episodes .episode-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
   .series-episodes .episode-grid button { font-size: 0.82rem; }
   .series-banner { min-height: 200px; }
   .airing-row { grid-template-columns: 48px minmax(0, 1fr); }
   .airing-row .when, .airing-ready { grid-column: 2; }
   .notify-pop { right: 0; }
+  .settings-advanced-foot {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .settings-advanced-foot .user-actions,
+  .settings-advanced-foot button { width: 100%; }
 
   #discover-controls { gap: 8px; margin-bottom: 14px; }
   #discover-search,
@@ -1470,5 +1687,19 @@ dialog::backdrop { background: rgb(0 0 0 / 0.62); }
     top: 4px;
     right: 4px;
   }
+  #grid .friend-pill,
+  #discover-grid .friend-pill {
+    top: 4px;
+    left: 4px;
+    height: 18px;
+    padding: 0 5px 0 3px;
+  }
+  #grid .friend-pill img,
+  #discover-grid .friend-pill img {
+    width: 10px;
+    height: 10px;
+  }
+  #grid .friend-count,
+  #discover-grid .friend-count { font-size: 0.58rem; }
   #discover-more { font-size: 0.75rem; }
 }

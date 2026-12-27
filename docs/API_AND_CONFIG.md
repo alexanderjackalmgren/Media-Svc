@@ -11,7 +11,8 @@
 - `GET /api/session` — Local account selected by this browser’s session cookie, or `null`. Includes playback preferences and AniList link status, never the client secret or access token.
 - `DELETE /api/session` — Clear this browser’s session so the account picker can choose another user.
 - `GET /api/setup` — First-run wizard state. The client secret is never returned; `client_secret_set` says whether one is stored.
-- `POST /api/setup/network`, `/anilist`, `/user`, `/defaults`, `/finish`, `/reopen` — Save wizard steps. Bind address and port changes need a restart.
+- `POST /api/setup/network`, `/anilist`, `/user`, `/defaults`, `/finish`, `/reopen` — Save wizard steps. Bind address and port changes need a restart. When LAN access is on, the AniList return address uses the host the browser used to open setup, or the LAN IP, and does not stay on `127.0.0.1`.
+- `POST /api/restart` — Restart Media-Svc. A signed-in session is required after setup. During setup, `POST /api/setup/restart` is also available.
 - `POST /api/me` — Update the signed-in user’s audio, adult filter, tunnel playback, threshold, avatar, or password. `tunnel_playback` defaults to off.
 - `GET /api/airing` — Airing schedule for the signed-in user’s Watching list. Query: `include_planning=true` to also include Planning, optional `past_hours` (default from `[airing]`, 24) and `ahead_days` (default 7). Each entry is `{ id, anilist_id, title, cover_image, episode, airing_at, time_until_airing, user_progress }`, sorted by `airing_at`. Cached in SQLite for 15–30 minutes.
 - `GET /api/notifications` — AniList `AIRING` notifications for the signed-in account. Read state is local (`read_at_ms` in SQLite) and does not change AniList.

@@ -53,7 +53,8 @@ pub fn load(c: &Connection, config: &Config, key: &SecretsKey) -> Result<Runtime
     if let Some(value) = get(c, "anilist_redirect_uri")? {
         settings.anilist.redirect_uri = value;
     } else {
-        settings.anilist.redirect_uri = format!("http://127.0.0.1:{}{CALLBACK_PATH}", settings.port);
+        settings.anilist.redirect_uri =
+            default_redirect_uri(&settings.bind_host, settings.port, &settings.instance_name);
     }
     if let Some(value) = get(c, "sync_threshold")? {
         if let Ok(threshold) = value.parse::<f64>() {
@@ -93,8 +94,38 @@ pub fn save_network(c: &Connection, instance_name: &str, bind_host: &str, port: 
     put(c, "instance_name", instance_name)?;
     put(c, "bind_host", bind_host)?;
     put(c, "port", &port.to_string())?;
-    put(c, "anilist_redirect_uri", redirect_uri)?;
+    save_redirect(c, redirect_uri)?;
     Ok(())
+}
+
+pub fn save_redirect(c: &Connection, redirect_uri: &str) -> Result<()> {
+    put(c, "anilist_redirect_uri", redirect_uri)
+}
+
+/// Loopback return addresses only work in a browser on the same machine.
+pub fn loopback_redirect(uri: &str) -> bool {
+    let host = uri
+        .trim()
+        .strip_prefix("http://")
+        .or_else(|| uri.trim().strip_prefix("https://"))
+        .unwrap_or(uri)
+        .split('/')
+        .next()
+        .unwrap_or("")
+        .split(':')
+        .next()
+        .unwrap_or("");
+    host.eq_ignore_ascii_case("localhost") || host == "127.0.0.1" || host == "[::1]" || host == "::1"
+}
+
+pub fn default_redirect_uri(bind_host: &str, port: u16, instance_name: &str) -> String {
+    if crate::mdns::lan_enabled(bind_host) {
+        if let Some(ip) = crate::mdns::lan_ipv4() {
+            return format!("http://{ip}:{port}{CALLBACK_PATH}");
+        }
+        return format!("http://{}:{port}{CALLBACK_PATH}", crate::mdns::host(instance_name));
+    }
+    format!("http://127.0.0.1:{port}{CALLBACK_PATH}")
 }
 
 pub fn save_anilist(c: &Connection, client_id: &str, client_secret: Option<&str>, key: &SecretsKey) -> Result<()> {
@@ -144,5 +175,18 @@ pub fn split_bind(bind: &str) -> (String, u16) {
     bind.rsplit_once(':')
         .and_then(|(host, port)| port.parse().ok().map(|port| (host.to_owned(), port)))
         .unwrap_or_else(|| ("127.0.0.1".into(), 8080))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn loopback_redirects_are_recognized() {
+        assert!(loopback_redirect("http://127.0.0.1:8080/auth/anilist/callback"));
+        assert!(loopback_redirect("http://localhost:8080/auth/anilist/callback"));
+        assert!(!loopback_redirect("http://172.16.5.135:8080/auth/anilist/callback"));
+        assert!(!loopback_redirect("http://jacksmedia.local:8080/auth/anilist/callback"));
+    }
 }
 

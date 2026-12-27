@@ -5,6 +5,7 @@ pub mod catalog;
 pub mod filters;
 pub mod library;
 pub mod mappings;
+pub mod oauth;
 pub mod outbox;
 pub mod overrides;
 pub mod reset;
@@ -42,6 +43,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0011_airing.sql"),
     include_str!("migrations/0012_tunnel_playback.sql"),
     include_str!("migrations/0013_library_media_meta.sql"),
+    include_str!("migrations/0014_oauth_pending.sql"),
 ];
 
 #[derive(Debug)]

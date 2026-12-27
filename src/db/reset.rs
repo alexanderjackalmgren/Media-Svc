@@ -1,6 +1,6 @@
 //! Return the local database to a first-run state.
 
-use rusqlite::{Connection, Result};
+use rusqlite::{Connection, OptionalExtension, Result};
 
 const TABLES: &[&str] = &[
     "sessions",
@@ -19,11 +19,13 @@ const TABLES: &[&str] = &[
     "catalog_episodes",
     "discover_filters",
     "series_cache",
+    "oauth_pending",
     "app_settings",
 ];
 
-/// Deletes accounts, tokens, caches, and saved settings. Schema and `secret_storage` stay.
+/// Deletes accounts, tokens, caches, and saved settings. The install name, port, and AniList return address stay.
 pub fn factory_reset(c: &mut Connection) -> Result<()> {
+    let kept = keep_network(c)?;
     let tx = c.transaction()?;
     tx.execute_batch("PRAGMA foreign_keys = OFF;")?;
     for table in TABLES {
@@ -41,10 +43,29 @@ pub fn factory_reset(c: &mut Connection) -> Result<()> {
         "INSERT INTO app_settings (key, value) VALUES ('secret_storage', 'enc:v1')",
         [],
     )?;
+    for (key, value) in kept {
+        tx.execute(
+            "INSERT INTO app_settings (key, value) VALUES (?1, ?2)",
+            (key, value),
+        )?;
+    }
     tx.execute_batch("PRAGMA foreign_keys = ON;")?;
     tx.commit()?;
     c.execute_batch("PRAGMA wal_checkpoint(TRUNCATE); VACUUM;")?;
     Ok(())
+}
+
+fn keep_network(c: &Connection) -> Result<Vec<(&'static str, String)>> {
+    let mut kept = Vec::new();
+    for key in ["instance_name", "bind_host", "port", "anilist_redirect_uri"] {
+        if let Some(value) = c
+            .query_row("SELECT value FROM app_settings WHERE key = ?1", [key], |r| r.get::<_, String>(0))
+            .optional()?
+        {
+            kept.push((key, value));
+        }
+    }
+    Ok(kept)
 }
 
 #[cfg(test)]
@@ -89,9 +110,17 @@ mod tests {
                 |r| r.get(0),
             )
             .unwrap();
+        let name: String = c
+            .query_row(
+                "SELECT value FROM app_settings WHERE key = 'instance_name'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
         assert_eq!(users, 0);
         assert_eq!(sessions, 0);
         assert_eq!(onboarding, None);
         assert_eq!(storage, "enc:v1");
+        assert_eq!(name, "LivingRoom");
     }
 }

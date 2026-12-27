@@ -79,19 +79,19 @@ The first visit opens a welcome page. Press **Let's get started** to begin a sho
 For the AniList step:
 
 1. Open [anilist.co/settings/developer](https://anilist.co/settings/developer) and create a client.
-2. Copy the return address shown in Media-Svc and paste it into that AniList client.
-3. Copy the Client ID and Client Secret from AniList into Media-Svc.
-4. Connect AniList. Your Media-Svc profile uses that AniList name. After AniList sends you back, setup continues on the PIN and authenticator step.
+2. Copy the return address shown in Media-Svc and paste that exact address into the AniList client, including `http` and the port. If setup was opened from another device, this address uses that device's view of Media-Svc, not `127.0.0.1`.
+3. Copy the Client ID and Client Secret from AniList into Media-Svc. AniList shows the secret only once. The name you give the AniList client is what the authorize page shows.
+4. Connect AniList. Your Media-Svc profile uses that AniList name. AniList sends you back to the return address, so finish setup there.
 
 Need an AniList account first? Create one, then come back to setup.
 
 A PIN is optional. If you set one, use 4 to 8 digits. **Remember me** keeps this browser signed in. An authenticator app is optional. Bind one if you set a PIN and want a way back in later. If you lose that PIN, choose **Forgot PIN** on the sign-in screen and enter the current 6-digit code from the app. You can then set a new PIN, or leave the PIN blank. You can skip both during setup and add them later in Settings.
 
-If the PIN is forgotten and the authenticator is gone too, the sign-in screen has **Factory reset**. Type `RESET` to confirm. That removes user accounts, PINs, authenticator connections, AniList connections, and local cache and database entries, then opens the first-run welcome page again.
+If the PIN is forgotten and the authenticator is gone too, the sign-in screen has **Factory reset**. Type `RESET` to confirm. That removes user accounts, PINs, authenticator connections, AniList connections, and local cache and database entries, then opens the first-run welcome page again. The install name and network address stay, so the same home address still opens Media-Svc.
 
 ## Watch from other devices at home
 
-During setup, turn on **Allow other network devices to connect**, then restart Media-Svc. Media-Svc then offers a short home name based on the install name, such as `http://jacksmedia:8080`. Setup and Settings both show that name, the numeric fallback address, and the AniList return address, each with a Copy button.
+During setup, turn on **Allow other network devices to connect**. If the port or network setting changed, press **Restart Media-Svc** before connecting AniList. The same restart button is in Settings, under **Server / Advanced**. Media-Svc then offers a short home name based on the install name, such as `http://jacksmedia:8080`. Setup and Settings both show that name, the numeric fallback address, and the AniList return address, each with a Copy button.
 
 Open the home name on a phone, TV, or another computer on the same Wi-Fi. If `jacksmedia:8080` does not work, use `jacksmedia.local:8080` instead. If a device still cannot open the name, use the numeric address, such as `http://192.168.1.20:8080`.
 

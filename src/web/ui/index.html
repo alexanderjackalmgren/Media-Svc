@@ -44,7 +44,7 @@
     </div>
   </header>
   <div id="update-banner" class="update-banner" hidden>
-    <p>A newer Media-Svc is ready.</p>
+    <p>New update available</p>
     <button id="update-now" class="primary" type="button">Update now</button>
   </div>
 
@@ -52,7 +52,7 @@
     <p id="notice" role="status" hidden></p>
     <section id="setup-landing" class="panel setup-landing" hidden>
       <img class="login-logo" src="/logo.png" alt="">
-      <h2>Welcome to Media-Svc</h2>
+      <h2 id="setup-landing-title">Welcome to Media-Svc</h2>
       <p>Media-Svc is a small website for your home. Open it on a phone, TV, or computer on the same Wi-Fi, browse your anime list, play episodes, and keep watch progress in sync with AniList.</p>
       <p class="muted">Setup takes a few minutes. You will name this install, connect AniList, choose an optional PIN, and set a few playback defaults.</p>
       <div class="user-actions">
@@ -67,22 +67,52 @@
         <label>Port <input id="setup-port" type="number" min="1024" max="65535" step="1"></label>
         <p id="setup-port-status" class="muted"></p>
         <label class="remember-user"><input id="setup-lan" type="checkbox"> Allow other network devices to connect</label>
-        <p>Local URL: <code id="setup-local-url"></code></p>
-        <p>LAN name: <code id="setup-lan-url"></code> <button id="setup-copy-lan" type="button">Copy</button></p>
-        <p class="muted" id="setup-lan-fallback" hidden></p>
-        <p>LAN address: <code id="setup-lan-ip"></code> <button id="setup-copy-lan-ip" type="button">Copy</button></p>
-        <p class="muted">If a phone cannot open the name, use the numeric address. Media-Svc opens the firewall for other devices on this network.</p>
+        <div class="copy-row">
+          <span class="section-label" id="setup-local-label">This computer</span>
+          <div class="copy-field">
+            <code id="setup-local-url"></code>
+            <button id="setup-copy-local" type="button">Copy</button>
+          </div>
+          <p class="settings-note" id="setup-local-note">Use this address on the machine running Media-Svc.</p>
+        </div>
+        <div class="copy-row">
+          <span class="section-label">LAN name</span>
+          <div class="copy-field">
+            <code id="setup-lan-url"></code>
+            <button id="setup-copy-lan" type="button">Copy</button>
+          </div>
+          <p class="settings-note" id="setup-lan-fallback" hidden></p>
+        </div>
+        <div class="copy-row" id="setup-lan-ip-row">
+          <span class="section-label">LAN IP fallback</span>
+          <div class="copy-field">
+            <code id="setup-lan-ip"></code>
+            <button id="setup-copy-lan-ip" type="button">Copy</button>
+          </div>
+          <p class="settings-note">Use on phones or TVs if the name doesn't resolve.</p>
+        </div>
+        <p class="settings-note">Media-Svc opens the firewall for other devices on this network.</p>
         <p id="setup-restart" class="muted" hidden>Changing the bind address or port takes effect after Media-Svc restarts.</p>
+        <div class="user-actions">
+          <button id="setup-restart-now" type="button" class="primary" hidden>Restart Media-Svc</button>
+        </div>
         <p id="wizard-network-error" class="error" role="alert"></p>
         <button type="submit" class="primary">Continue</button>
       </form>
       <form id="wizard-anilist" class="wizard-panel" hidden>
         <ol class="setup-steps">
-          <li>Open <a href="https://anilist.co/settings/developer" target="_blank" rel="noopener noreferrer">anilist.co/settings/developer</a> and create an API client.</li>
+          <li>Open <a href="https://anilist.co/settings/developer" target="_blank" rel="noopener noreferrer">anilist.co/settings/developer</a> and create an API client. The name you give that client is what AniList shows when you authorize.</li>
           <li>Paste the redirect URI below into the client.</li>
-          <li>Copy the Client ID and Client Secret into the fields here.</li>
+          <li>Copy the Client ID and Client Secret now. AniList shows the secret only once.</li>
         </ol>
-        <p>Redirect URI: <code id="setup-redirect-2"></code> <button id="setup-copy-redirect-2" type="button">Copy</button></p>
+        <div class="copy-row">
+          <span class="section-label">AniList redirect URI</span>
+          <div class="copy-field">
+            <code id="setup-redirect-2"></code>
+            <button id="setup-copy-redirect-2" type="button">Copy</button>
+          </div>
+          <p class="settings-note">Paste this exact address into your AniList developer app, including http and the port. After you authorize, AniList returns to this address, so finish setup there.</p>
+        </div>
         <p><a class="button" href="https://anilist.co/signup" target="_blank" rel="noopener noreferrer">Create AniList Account</a></p>
         <p class="muted">New to AniList? Create an account first, then come back here to register the API client.</p>
         <label>Client ID <input id="setup-client-id" maxlength="128" autocomplete="off" spellcheck="false"></label>
@@ -102,7 +132,7 @@
         <div id="wizard-user-fields">
           <label>PIN, optional <input id="setup-password" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password"></label>
           <p class="muted">Leave the PIN blank to sign in with no PIN. A PIN must be 4 to 8 digits.</p>
-          <label class="remember-user"><input id="setup-remember" type="checkbox" checked> Remember me on this browser</label>
+          <label class="remember-user" id="setup-remember-label" hidden><input id="setup-remember" type="checkbox" checked> Remember me on this browser</label>
         </div>
         <p class="muted">A PIN is optional. Bind an authenticator app if you set a PIN and want a way back in later. If you lose that PIN, choose Forgot PIN on the sign-in screen and enter the current 6-digit code from the app. You can then set a new PIN, or leave the PIN blank.</p>
         <div id="setup-totp-offer">
@@ -114,7 +144,14 @@
         <div id="setup-totp-enroll" hidden>
           <p class="muted">Scan this QR code with Authy or another authenticator app, then enter the 6-digit code.</p>
           <img id="setup-totp-qr" alt="Authenticator QR code" width="220" height="220">
-          <p class="totp-secret-line"><code id="setup-totp-secret"></code></p>
+          <div class="copy-row">
+            <span class="section-label">Authenticator secret</span>
+            <div class="copy-field wrap">
+              <code id="setup-totp-secret"></code>
+              <button id="setup-copy-totp" type="button">Copy</button>
+            </div>
+            <p class="settings-note">Enter this key if you cannot scan the QR code.</p>
+          </div>
           <p class="totp-manual"><a id="setup-totp-otpauth" href="#">Open in authenticator</a></p>
           <label id="setup-totp-pin-label">Current PIN <input id="setup-totp-pin" type="password" inputmode="numeric" maxlength="8" autocomplete="current-password"></label>
           <label>Authenticator code <input id="setup-totp-code" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></label>
@@ -160,7 +197,14 @@
       <div id="totp-enroll" hidden>
         <p class="muted">Scan this QR code with Authy or another authenticator app, then enter the 6-digit code.</p>
         <img id="totp-qr" alt="Authenticator QR code" width="220" height="220">
-        <p class="totp-secret-line"><code id="totp-secret"></code></p>
+        <div class="copy-row">
+          <span class="section-label">Authenticator secret</span>
+          <div class="copy-field wrap">
+            <code id="totp-secret"></code>
+            <button id="totp-copy-secret" type="button">Copy</button>
+          </div>
+          <p class="settings-note">Enter this key if you cannot scan the QR code.</p>
+        </div>
         <p class="totp-manual"><a id="totp-otpauth" href="#">Open in authenticator</a></p>
         <label id="totp-enroll-pin-label">Current PIN <input id="totp-enroll-pin" type="password" inputmode="numeric" maxlength="8" autocomplete="current-password"></label>
         <label>Authenticator code <input id="totp-code" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></label>
@@ -184,13 +228,20 @@
       <p id="user-empty" class="muted" hidden>No accounts are stored yet.</p>
       <form id="recover-anilist-form" hidden>
         <h3>Reconnect AniList</h3>
-        <p class="muted">This install still has a profile, but AniList sign-in is broken. The saved API client may have been removed. Create a new client, paste the redirect URI, then save the new Client ID and secret.</p>
+        <p class="muted">AniList refused the sign-in, or the saved API client is no longer valid. Enter the Client ID and secret again, then connect.</p>
         <ol class="setup-steps">
           <li>Open <a href="https://anilist.co/settings/developer" target="_blank" rel="noopener noreferrer">anilist.co/settings/developer</a> and create an API client.</li>
           <li>Paste the redirect URI below into the client.</li>
-          <li>Copy the Client ID and Client Secret into the fields here.</li>
+          <li>Copy the Client ID and Client Secret now. AniList shows the secret only once.</li>
         </ol>
-        <p>Redirect URI: <code id="recover-redirect"></code> <button id="recover-copy-redirect" type="button">Copy</button></p>
+        <div class="copy-row">
+          <span class="section-label">AniList redirect URI</span>
+          <div class="copy-field">
+            <code id="recover-redirect"></code>
+            <button id="recover-copy-redirect" type="button">Copy</button>
+          </div>
+          <p class="settings-note">Paste this exact address into your AniList developer app, including http and the port.</p>
+        </div>
         <label>Client ID <input id="recover-client-id" maxlength="128" autocomplete="off" spellcheck="false"></label>
         <label>Client Secret <input id="recover-client-secret" type="password" maxlength="256" autocomplete="new-password"></label>
         <p id="recover-secret-hint" class="muted" hidden>A client secret is already saved. Leave this blank to keep it.</p>
@@ -229,7 +280,7 @@
         <p id="add-user-name" class="muted"></p>
         <label>PIN <input id="add-password" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password"></label>
         <p class="muted">Leave blank to use this account with no PIN.</p>
-        <label class="remember-user"><input id="add-remember" type="checkbox" checked> Remember me on this browser</label>
+        <label class="remember-user" id="add-remember-label" hidden><input id="add-remember" type="checkbox" checked> Remember me on this browser</label>
         <p id="add-user-error" class="error" role="alert"></p>
         <div class="user-actions">
           <button id="add-user-cancel" type="button">Cancel</button>
@@ -246,7 +297,7 @@
       </div>
       <form id="factory-reset-form" class="factory-reset" hidden>
         <h3>Factory reset</h3>
-        <p>This removes user accounts, PINs, authenticator connections, AniList connections, and local cache and database entries. After the reset, Media-Svc opens the first-run welcome page.</p>
+        <p>This removes user accounts, PINs, authenticator connections, AniList connections, and local cache and database entries. The install name and network address stay. After the reset, Media-Svc opens the first-run welcome page.</p>
         <label class="factory-reset-confirm" for="factory-reset-confirm">Type RESET to confirm</label>
         <input id="factory-reset-confirm" maxlength="16" autocomplete="off" spellcheck="false">
         <p id="factory-reset-error" class="error" role="alert"></p>
@@ -261,37 +312,46 @@
         <button id="settings-back" type="button">Back</button>
         <h2>Settings</h2>
       </div>
-      <label class="remember-user"><input id="settings-hide-adult" type="checkbox"> Hide 18+ / adult tags and results</label>
-      <label>Default audio
-        <select id="settings-audio">
-          <option value="sub">Sub</option>
-          <option value="dub">Dub</option>
-        </select>
-      </label>
-      <label class="remember-user"><input id="settings-tunnel" type="checkbox"> Play through Media-Svc</label>
-      <p class="muted">Turn this on if a network blocks streaming sites. Media-Svc fetches the video and sends it here, so this browser only needs to reach Media-Svc. Works on the LAN and over Tailscale.</p>
-      <p id="settings-anilist" class="muted"></p>
-      <label>Current PIN <input id="settings-current-pin" type="password" inputmode="numeric" maxlength="8" autocomplete="current-password"></label>
-      <label>New PIN <input id="settings-pin" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password"></label>
-      <p class="muted">A PIN is optional. A PIN must be 4 to 8 digits.</p>
-      <div class="user-actions">
-        <button id="settings-save-pin" type="button" class="primary">Save PIN</button>
-        <button id="settings-remove-pin" type="button">Remove PIN</button>
-      </div>
-      <p id="settings-totp" class="muted"></p>
-      <label id="settings-totp-code-label" hidden>Authenticator code <input id="settings-totp-code" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></label>
-      <div class="user-actions">
-        <button id="settings-totp-bind" type="button" class="primary">Bind authenticator</button>
-        <button id="settings-totp-unbind" type="button">Unbind authenticator</button>
-      </div>
-      <div class="user-actions">
-        <a id="settings-link" class="button primary" href="/auth/anilist/start">Link AniList</a>
-        <button id="settings-unlink" type="button">Unlink AniList</button>
-      </div>
+      <section class="settings-card">
+        <p class="section-label">Library</p>
+        <label class="remember-user"><input id="settings-hide-adult" type="checkbox"> Hide 18+ / adult tags and results</label>
+      </section>
+      <section class="settings-card">
+        <p class="section-label">Playback</p>
+        <label>Default audio
+          <select id="settings-audio">
+            <option value="sub">Sub</option>
+            <option value="dub">Dub</option>
+          </select>
+        </label>
+        <label class="remember-user"><input id="settings-tunnel" type="checkbox"> Play through Media-Svc</label>
+        <p class="settings-note">Turn this on if a network blocks streaming sites. Media-Svc fetches the video and sends it here, so this browser only needs to reach Media-Svc. Works on the LAN and over Tailscale.</p>
+      </section>
+      <section class="settings-card">
+        <p class="section-label">Account</p>
+        <p id="settings-anilist" class="muted"></p>
+        <label>Current PIN <input id="settings-current-pin" type="password" inputmode="numeric" maxlength="8" autocomplete="current-password"></label>
+        <label>New PIN <input id="settings-pin" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password"></label>
+        <p class="settings-note">A PIN is optional. A PIN must be 4 to 8 digits.</p>
+        <div class="user-actions">
+          <button id="settings-save-pin" type="button" class="primary">Save PIN</button>
+          <button id="settings-remove-pin" type="button">Remove PIN</button>
+        </div>
+        <p id="settings-totp" class="settings-note"></p>
+        <label id="settings-totp-code-label" hidden>Authenticator code <input id="settings-totp-code" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></label>
+        <div class="user-actions">
+          <button id="settings-totp-bind" type="button" class="primary">Bind authenticator</button>
+          <button id="settings-totp-unbind" type="button">Unbind authenticator</button>
+        </div>
+        <div class="user-actions">
+          <a id="settings-link" class="button primary" href="/auth/anilist/start">Link AniList</a>
+          <button id="settings-unlink" type="button">Unlink AniList</button>
+        </div>
+      </section>
       <div class="settings-update">
         <p class="section-label">Updates</p>
-        <p id="settings-update-current" class="muted"></p>
-        <p id="settings-update-status" class="muted"></p>
+        <p id="settings-update-current" class="settings-note"></p>
+        <p id="settings-update-status" class="settings-note"></p>
         <div class="user-actions">
           <button id="settings-check-update" type="button">Check for updates</button>
           <button id="settings-install-update" type="button" class="primary" hidden>Install update</button>
@@ -299,25 +359,40 @@
       </div>
       <details class="settings-advanced">
         <summary>Server / Advanced</summary>
-        <div class="settings-address">
-          <span>LAN name</span>
-          <code id="settings-lan-url"></code>
-          <button id="settings-copy-lan" type="button">Copy</button>
+        <div class="settings-advanced-body">
+        <div class="copy-row">
+          <span class="section-label">LAN name</span>
+          <div class="copy-field">
+            <code id="settings-lan-url"></code>
+            <button id="settings-copy-lan" type="button">Copy</button>
+          </div>
+          <p class="settings-note" id="settings-lan-fallback" hidden></p>
         </div>
-        <p class="muted" id="settings-lan-fallback" hidden></p>
-        <div class="settings-address">
-          <span>LAN address</span>
-          <code id="settings-lan-ip"></code>
-          <button id="settings-copy-lan-ip" type="button">Copy</button>
+        <div class="copy-row">
+          <span class="section-label">LAN IP fallback</span>
+          <div class="copy-field">
+            <code id="settings-lan-ip"></code>
+            <button id="settings-copy-lan-ip" type="button">Copy</button>
+          </div>
+          <p class="settings-note">Use on phones or TVs if the name doesn't resolve.</p>
         </div>
-        <div class="settings-address">
-          <span>AniList return address</span>
-          <code id="settings-redirect"></code>
-          <button id="settings-copy-redirect" type="button">Copy</button>
+        <div class="copy-row">
+          <span class="section-label">AniList redirect URI</span>
+          <div class="copy-field">
+            <code id="settings-redirect"></code>
+            <button id="settings-copy-redirect" type="button">Copy</button>
+          </div>
+          <p class="settings-note">Paste this exact address into your AniList developer app, including http and the port.</p>
         </div>
-        <p class="muted">If a phone cannot open the name, use the numeric address. Media-Svc opens the firewall for other devices on this network.</p>
-        <p class="muted">Run the first-run wizard again to change the instance name, port, or server AniList app.</p>
-        <button id="settings-rerun" type="button">Re-run setup wizard</button>
+        <p id="settings-restart-note" class="settings-note" hidden>A saved port or network change takes effect after Media-Svc restarts.</p>
+        <div class="settings-advanced-foot">
+          <p class="settings-note">Change instance name, port, or server AniList app.</p>
+          <div class="user-actions">
+            <button id="settings-restart" type="button">Restart Media-Svc</button>
+            <button id="settings-rerun" type="button">Re-run setup wizard</button>
+          </div>
+        </div>
+        </div>
       </details>
       <p id="settings-error" class="error" role="alert"></p>
     </section>
@@ -368,7 +443,20 @@
           <button id="series-back" type="button">Back</button>
         </div>
         <div class="series-layout">
-          <img id="series-cover" alt="">
+          <div class="series-cover-col">
+            <div id="series-poster" class="series-poster poster">
+              <img id="series-cover" alt="">
+              <span id="series-friend" class="friend-pill" hidden>
+                <img src="/friend-icon.png" alt="">
+                <span id="series-friend-count" class="friend-count"></span>
+              </span>
+              <button id="series-share" type="button" class="series-share" hidden>Share</button>
+            </div>
+            <div id="series-friend-list" class="series-friend-list" hidden>
+              <p class="series-friend-list-label">Watched by</p>
+              <ul id="series-friend-names"></ul>
+            </div>
+          </div>
           <div class="series-main">
             <h2 id="series-title"></h2>
             <p id="series-romaji" class="series-romaji" hidden></p>
@@ -519,6 +607,24 @@
         <button id="dialog-close" type="button">Close</button>
         <button id="dialog-play" type="button" class="primary">Play</button>
         <button type="submit" class="primary">Save source</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="share-dialog" aria-labelledby="share-dialog-title">
+    <h2 id="share-dialog-title">Share with a friend</h2>
+    <p id="share-dialog-series" class="muted"></p>
+    <form id="share-form">
+      <label>Friend
+        <select id="share-friend" required></select>
+      </label>
+      <label>Message
+        <textarea id="share-message" rows="5" maxlength="10000" required></textarea>
+      </label>
+      <p id="share-dialog-error" class="error" role="alert"></p>
+      <p id="share-dialog-empty" class="muted" hidden>Follow people on AniList to share a series with them.</p>
+      <div class="actions">
+        <button id="share-dialog-close" type="button">Cancel</button>
+        <button id="share-send" type="submit" class="primary">Send message</button>
       </div>
     </form>
   </dialog>

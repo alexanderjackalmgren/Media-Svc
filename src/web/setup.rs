@@ -47,6 +47,7 @@ pub struct DefaultsBody {
 
 pub async fn status(State(app): State<AppState>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
     guard_setup(&app, &headers).await?;
+    ensure_redirect(&app, &headers).await?;
     Ok(Json(setup_json(&app, &headers).await?))
 }
 
@@ -87,11 +88,7 @@ pub async fn save_network(
         return Err(ApiError::new(StatusCode::CONFLICT, "port_in_use", "That port is already in use."));
     }
     let current = app.settings();
-    let redirect = if app.locks.redirect
-        || (body.port == current.port
-            && body.allow_lan == crate::mdns::lan_enabled(&current.bind_host)
-            && !current.anilist.redirect_uri.is_empty())
-    {
+    let redirect = if app.locks.redirect || keep_redirect(&current, &headers, body.port, body.allow_lan) {
         current.anilist.redirect_uri.clone()
     } else {
         preferred_redirect(&headers, &name, body.port, body.allow_lan)
@@ -143,6 +140,7 @@ pub async fn save_anilist(
     body: Result<Json<AniListBody>, JsonRejection>,
 ) -> Result<Json<Value>, ApiError> {
     guard_setup(&app, &headers).await?;
+    ensure_redirect(&app, &headers).await?;
     store_anilist(&app, body).await?;
     Ok(Json(setup_json(&app, &headers).await?))
 }
@@ -210,6 +208,7 @@ async fn store_anilist(
             settings.anilist.client_secret = secret;
         }
     }
+    app.credential_retry.store(false, std::sync::atomic::Ordering::Relaxed);
     Ok(())
 }
 
@@ -286,7 +285,9 @@ pub async fn factory_reset(
     settings::apply_env_locks(&mut runtime, &app.config, app.locks);
     *app.settings_lock() = runtime;
     app.discover_cache.clear();
-    app.oauth_states.clear();
+    app.friends_cache.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    app.db.call(|c| crate::db::oauth::clear(c)).await?;
+    app.credential_retry.store(false, std::sync::atomic::Ordering::Relaxed);
     refresh_mdns(&app);
     tracing::warn!("factory reset returned this install to first-run setup");
     let mut response = axum::Json(json!({ "onboarding_complete": false })).into_response();
@@ -300,17 +301,29 @@ pub async fn reopen(State(app): State<AppState>, headers: HeaderMap) -> Result<J
     session::require_account(&app, &headers).await?;
     app.db.call(|c| settings::mark_incomplete(c)).await?;
     app.settings_lock().onboarding_complete = false;
+    ensure_redirect(&app, &headers).await?;
     Ok(Json(setup_json(&app, &headers).await?))
 }
 
-async fn guard_setup(app: &AppState, headers: &HeaderMap) -> Result<(), ApiError> {
+/// Restarts Media-Svc so a saved port or LAN change can take effect.
+pub async fn restart(State(app): State<AppState>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
+    if app.settings().onboarding_complete {
+        session::require_account(&app, &headers).await?;
+    } else {
+        guard_setup(&app, &headers).await?;
+    }
+    crate::update::schedule_restart();
+    Ok(Json(json!({
+        "restarting": true,
+        "port": app.settings().port,
+        "allow_lan": crate::mdns::lan_enabled(&app.settings().bind_host),
+        "message": "Media-Svc is restarting."
+    })))
+}
+
+async fn guard_setup(app: &AppState, _headers: &HeaderMap) -> Result<(), ApiError> {
     if app.settings().onboarding_complete {
         return Err(ApiError::new(StatusCode::FORBIDDEN, "setup_complete", "Setup is already finished."));
-    }
-    let users = app.db.call(|c| users::count(c)).await?;
-    let tokens = app.db.call(|c| tokens::count(c)).await?;
-    if users > 0 && tokens > 0 && session::session_user(app, headers).await?.is_none() {
-        return Err(ApiError::new(StatusCode::UNAUTHORIZED, "no_session", "Sign in first."));
     }
     Ok(())
 }
@@ -324,7 +337,8 @@ async fn guard_recover(app: &AppState) -> Result<(), ApiError> {
         ));
     }
     let tokens = app.db.call(|c| tokens::count(c)).await?;
-    if tokens > 0 {
+    let retry = app.credential_retry.load(std::sync::atomic::Ordering::Relaxed);
+    if tokens > 0 && !retry {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
             "recovery_closed",
@@ -363,17 +377,69 @@ async fn setup_json(app: &AppState, headers: &HeaderMap) -> Result<Value, ApiErr
     }))
 }
 
+fn keep_redirect(current: &settings::RuntimeSettings, headers: &HeaderMap, port: u16, allow_lan: bool) -> bool {
+    if port != current.port || allow_lan != crate::mdns::lan_enabled(&current.bind_host) {
+        return false;
+    }
+    if current.anilist.redirect_uri.is_empty() {
+        return false;
+    }
+    if settings::loopback_redirect(&current.anilist.redirect_uri) && (allow_lan || request_is_lan(headers)) {
+        return false;
+    }
+    true
+}
+
+async fn ensure_redirect(app: &AppState, headers: &HeaderMap) -> Result<(), ApiError> {
+    if app.locks.redirect {
+        return Ok(());
+    }
+    let current = app.settings();
+    let allow_lan = crate::mdns::lan_enabled(&current.bind_host);
+    if keep_redirect(&current, headers, current.port, allow_lan) {
+        return Ok(());
+    }
+    let redirect = preferred_redirect(headers, &current.instance_name, current.port, allow_lan);
+    if redirect == current.anilist.redirect_uri {
+        return Ok(());
+    }
+    app.db
+        .call({
+            let redirect = redirect.clone();
+            move |c| settings::save_redirect(c, &redirect)
+        })
+        .await?;
+    app.settings_lock().anilist.redirect_uri = redirect;
+    Ok(())
+}
+
 fn preferred_redirect(headers: &HeaderMap, instance_name: &str, port: u16, allow_lan: bool) -> String {
-    if let Some(host) = request_host(headers) {
-        let host = host.split(':').next().unwrap_or(&host);
-        if !host.is_empty() && host != "127.0.0.1" && host != "localhost" {
+    if let Some(host) = request_hostname(headers) {
+        if !is_loopback_host(&host) {
             return format!("http://{host}:{port}{CALLBACK_PATH}");
         }
     }
     if allow_lan {
-        return format!("http://{}:{port}{CALLBACK_PATH}", crate::mdns::host(instance_name));
+        return settings::default_redirect_uri("0.0.0.0", port, instance_name);
     }
     format!("http://127.0.0.1:{port}{CALLBACK_PATH}")
+}
+
+fn request_is_lan(headers: &HeaderMap) -> bool {
+    request_hostname(headers).is_some_and(|host| !is_loopback_host(&host))
+}
+
+fn request_hostname(headers: &HeaderMap) -> Option<String> {
+    let host = request_host(headers)?;
+    let host = host.trim();
+    if let Some(rest) = host.strip_prefix('[') {
+        return rest.split(']').next().map(str::to_owned);
+    }
+    Some(host.split(':').next().unwrap_or(host).to_owned())
+}
+
+fn is_loopback_host(host: &str) -> bool {
+    host.eq_ignore_ascii_case("localhost") || host == "127.0.0.1" || host == "::1"
 }
 
 fn request_host(headers: &HeaderMap) -> Option<String> {

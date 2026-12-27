@@ -69,6 +69,44 @@ pub struct Viewer {
     pub avatar: Option<String>,
 }
 
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct Friend {
+    pub id: i64,
+    pub name: String,
+    pub avatar: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct FollowData {
+    #[serde(rename = "Page")]
+    page: Option<FollowPage>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FollowPage {
+    page_info: Option<FollowPageInfo>,
+    following: Option<Vec<Option<FollowUser>>>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FollowPageInfo {
+    has_next_page: Option<bool>,
+}
+
+#[derive(Deserialize)]
+struct FollowUser {
+    id: i64,
+    name: Option<String>,
+    avatar: Option<FollowAvatar>,
+}
+
+#[derive(Deserialize)]
+struct FollowAvatar {
+    medium: Option<String>,
+}
+
 #[derive(Clone)]
 pub struct AniListClient {
     http: Client,
@@ -505,6 +543,128 @@ mutation ($mediaId: Int, $status: MediaListStatus, $progress: Int) {
             .entry
             .ok_or_else(|| AniListError::Rejected("SaveMediaListEntry returned no entry".into()))?;
         Ok(LibraryEntry::from_saved(entry))
+    }
+
+    /// People the signed-in user follows. AniList uses following in place of a separate friends list.
+    pub async fn following(
+        &self,
+        cfg: &AniListConfig,
+        token: &str,
+        user_id: i64,
+    ) -> Result<Vec<Friend>, AniListError> {
+        const QUERY: &str = "\
+query ($userId: Int!, $page: Int) {
+  Page(page: $page, perPage: 50) {
+    pageInfo { hasNextPage }
+    following(userId: $userId) {
+      id
+      name
+      avatar { medium }
+    }
+  }
+}";
+        let mut friends = Vec::new();
+        for page in 1..=20 {
+            let data: FollowData = self
+                .graphql(cfg, Some(token), QUERY, json!({ "userId": user_id, "page": page }))
+                .await?;
+            let Some(page_data) = data.page else { break };
+            for user in page_data.following.into_iter().flatten().flatten() {
+                friends.push(Friend {
+                    id: user.id,
+                    name: user.name.unwrap_or_else(|| format!("User {}", user.id)),
+                    avatar: user.avatar.and_then(|avatar| avatar.medium),
+                });
+            }
+            if !page_data.page_info.and_then(|info| info.has_next_page).unwrap_or(false) {
+                break;
+            }
+        }
+        Ok(friends)
+    }
+
+    /// Anime IDs a user has on their list, excluding titles they only plan to watch.
+    pub async fn watched_anime(
+        &self,
+        cfg: &AniListConfig,
+        token: &str,
+        user_id: i64,
+    ) -> Result<Vec<i64>, AniListError> {
+        const QUERY: &str = "\
+query ($userId: Int, $chunk: Int, $perChunk: Int) {
+  MediaListCollection(userId: $userId, type: ANIME, chunk: $chunk, perChunk: $perChunk) {
+    hasNextChunk
+    lists {
+      entries {
+        mediaId
+        status
+      }
+    }
+  }
+}";
+        #[derive(Deserialize)]
+        struct Data {
+            #[serde(rename = "MediaListCollection")]
+            collection: Option<WatchedCollection>,
+        }
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct WatchedCollection {
+            has_next_chunk: Option<bool>,
+            lists: Option<Vec<Option<WatchedList>>>,
+        }
+        #[derive(Deserialize)]
+        struct WatchedList {
+            entries: Option<Vec<Option<WatchedEntry>>>,
+        }
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct WatchedEntry {
+            media_id: i64,
+            status: Option<String>,
+        }
+
+        let mut ids = Vec::new();
+        for chunk in 1..=MAX_CHUNKS {
+            let data: Data = self
+                .graphql(cfg, Some(token), QUERY, json!({ "userId": user_id, "chunk": chunk, "perChunk": PER_CHUNK }))
+                .await?;
+            let Some(collection) = data.collection else { break };
+            for entry in collection.lists.into_iter().flatten().flatten().flat_map(|list| list.entries.into_iter().flatten()).flatten() {
+                if entry.status.as_deref() != Some("PLANNING") {
+                    ids.push(entry.media_id);
+                }
+            }
+            if !collection.has_next_chunk.unwrap_or(false) {
+                break;
+            }
+        }
+        ids.sort_unstable();
+        ids.dedup();
+        Ok(ids)
+    }
+
+    /// Sends a private AniList message to one user.
+    pub async fn send_message(
+        &self,
+        cfg: &AniListConfig,
+        token: &str,
+        recipient_id: i64,
+        message: &str,
+    ) -> Result<(), AniListError> {
+        const MUTATION: &str = "\
+mutation ($recipientId: Int, $message: String, $private: Boolean) {
+  SaveMessageActivity(recipientId: $recipientId, message: $message, private: $private) { id }
+}";
+        let _: Value = self
+            .graphql(
+                cfg,
+                Some(token),
+                MUTATION,
+                json!({ "recipientId": recipient_id, "message": message, "private": true }),
+            )
+            .await?;
+        Ok(())
     }
 
     async fn graphql<T: DeserializeOwned>(

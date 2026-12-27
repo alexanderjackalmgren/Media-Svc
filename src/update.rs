@@ -51,6 +51,31 @@ pub fn running_in_docker() -> bool {
     Path::new("/.dockerenv").exists()
 }
 
+/// Starts a replacement process, unless Docker will restart the container after exit.
+pub fn schedule_restart() {
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        if let Err(error) = restart_process() {
+            tracing::error!(%error, "media-svc restart failed");
+            return;
+        }
+        std::process::exit(0);
+    });
+}
+
+fn restart_process() -> Result<(), String> {
+    if running_in_docker() {
+        return Ok(());
+    }
+    let exe = std::env::current_exe().map_err(|_| "Cannot find the running Media-Svc program.".to_string())?;
+    let mut command = std::process::Command::new(&exe);
+    command.args(std::env::args().skip(1));
+    command
+        .spawn()
+        .map_err(|_| "Media-Svc could not restart. Start it again.".to_string())?;
+    Ok(())
+}
+
 pub fn client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
         .user_agent(format!("Media-Svc/{VERSION}"))

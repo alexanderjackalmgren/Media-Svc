@@ -15,7 +15,7 @@ const AUTH_ERRORS = {
   anilist_taken: "That AniList account is already linked to another local user.",
   state_invalid: "That sign-in expired or was already used. Connect again.",
   access_denied: "AniList access was declined.",
-  anilist_unauthorized: "AniList refused the sign-in. Open setup and check the client ID, client secret, and redirect URI.",
+  anilist_unauthorized: "AniList refused the sign-in. Check the client ID, client secret, and redirect URI, then connect again.",
   anilist_unavailable: "Could not reach AniList. Try again in a moment.",
   anilist_rate_limited: "AniList is rate limiting requests. Try again in a minute.",
 };
@@ -46,6 +46,7 @@ let users = { users: [], anilist_configured: false };
 let me = null;
 let setup = null;
 let wizardStep = 1;
+let wizardAuthError = "";
 let loginUser = null;
 let splashTimer = 0;
 let pendingSeries = null;
@@ -72,6 +73,8 @@ let seriesReturn = "library";
 let notifications = { unread: 0, entries: [] };
 let airingState = { entries: [] };
 let airingTimer = 0;
+let friendsState = { friends: [], watched: {} };
+let friendsError = "";
 let airingSeq = 0;
 let notifyTimer = 0;
 let selected = null;
@@ -157,6 +160,7 @@ function applyInstance(name) {
   const title = name || "Media-Svc";
   document.title = title;
   $("instance-name").textContent = title;
+  if ($("setup-landing-title")) $("setup-landing-title").textContent = `Welcome to ${title}`;
 }
 
 function avatarFallback(user, className = "user-avatar") {
@@ -223,6 +227,56 @@ function poster(src) {
     ? el("img", { src, alt: "", loading: "lazy" })
     : el("span", { className: "no-cover" }));
   return wrap;
+}
+
+function friendsFor(anilistId) {
+  return friendsState.watched?.[String(anilistId)] ?? [];
+}
+
+function friendLabel(friends) {
+  const names = friends.map((friend) => friend.name);
+  if (names.length === 1) return `${names[0]} has watched this`;
+  if (names.length === 2) return `${names[0]} and ${names[1]} have watched this`;
+  return `${names.slice(0, -1).join(", ")}, and ${names.at(-1)} have watched this`;
+}
+
+function friendMark(anilistId) {
+  const friends = friendsFor(anilistId);
+  if (!friends.length) return null;
+  const mark = el("span", { className: "friend-pill" });
+  mark.setAttribute("aria-label", friendLabel(friends));
+  mark.append(
+    el("img", { src: "/friend-icon.png", alt: "" }),
+    el("span", { className: "friend-count", textContent: String(friends.length) }),
+    el("span", { className: "friend-tip" },
+      el("span", { className: "friend-tip-label", textContent: "Watched by" }),
+      el("span", { className: "friend-tip-names", textContent: friends.map((friend) => friend.name).join(", ") })),
+  );
+  return mark;
+}
+
+function paintFriendMark(cover, anilistId) {
+  cover.querySelector(".friend-pill")?.remove();
+  const mark = friendMark(anilistId);
+  if (!mark) return;
+  if (cover.closest(".relation-card")) mark.title = friendLabel(friendsFor(anilistId));
+  cover.append(mark);
+}
+
+async function loadFriends() {
+  friendsError = "";
+  if (!me?.anilist || me.anilist.expired) {
+    friendsState = { friends: [], watched: {} };
+    return;
+  }
+  try {
+    friendsState = await api("/api/friends");
+  } catch (error) {
+    friendsState = { friends: [], watched: {} };
+    friendsError = error.message;
+  }
+  if (!$("series-view").hidden && seriesPage) renderSeries();
+  else if (!$("library-view").hidden) render();
 }
 
 const discoverTitle = (e) => e.title_user_preferred || e.title_english || e.title_romaji || `AniList #${e.anilist_id}`;
@@ -355,6 +409,7 @@ function card(e) {
       textContent: `⭐${(e.average_score / 10).toFixed(1)}`,
     }));
   }
+  paintFriendMark(cover, e.anilist_id);
   const button = el("button", { type: "button", className: "card" },
     cover, el("span", { className: "title", textContent: titleOf(e) }));
   button.addEventListener("click", () => openSeries(e.anilist_id));
@@ -384,6 +439,7 @@ function discoverCard(item) {
       textContent: `⭐${(item.average_score / 10).toFixed(1)}`,
     }));
   }
+  paintFriendMark(cover, item.anilist_id);
   const open = el("button", { type: "button", className: "card" },
     cover,
     el("span", { className: "title", textContent: discoverTitle(item) }));
@@ -1095,6 +1151,17 @@ function renderSeries() {
   $("series-banner").style.backgroundImage = banner ? `url("${banner}")` : "";
   $("series-cover").src = series.cover_url || "";
   $("series-cover").hidden = !series.cover_url;
+  const seriesFriend = $("series-friend");
+  const watchedBy = friendsFor(series.anilist_id);
+  seriesFriend.hidden = watchedBy.length === 0;
+  seriesFriend.removeAttribute("title");
+  seriesFriend.setAttribute("aria-label", watchedBy.length ? friendLabel(watchedBy) : "");
+  $("series-friend-count").textContent = watchedBy.length ? String(watchedBy.length) : "";
+  const friendList = $("series-friend-list");
+  friendList.hidden = watchedBy.length === 0;
+  $("series-friend-names").replaceChildren(...watchedBy.map((friend) =>
+    el("li", { textContent: friend.name })));
+  $("series-share").hidden = !me?.anilist || me.anilist.expired;
   $("series-title").textContent = seriesTitle(series);
   const main = seriesTitle(series);
   const romaji = series.title_romaji;
@@ -1175,8 +1242,10 @@ function renderSeries() {
     const status = MEDIA_STATUS[rel.status] ?? prettyEnum(rel.status);
     const episodes = rel.episodes ?? (rel.next_airing_episode > 1 ? rel.next_airing_episode - 1 : null);
     const countLabel = episodes != null ? `Eps. ${episodes}` : (rel.chapters != null ? String(rel.chapters) : null);
+    const cover = poster(rel.cover_url);
+    if (rel.media_type === "ANIME") paintFriendMark(cover, rel.anilist_id);
     const body = [
-      poster(rel.cover_url),
+      cover,
       el("span", { className: "relation-body" },
         el("span", { className: "relation-line" },
           el("span", { className: "title", textContent: title }),
@@ -1268,6 +1337,59 @@ function closeSeries() {
   }
 }
 
+function closeShareDialog() {
+  const dialog = $("share-dialog");
+  if (dialog.open) dialog.close();
+}
+
+function openShareDialog() {
+  if (!seriesPage) return;
+  $("share-dialog-series").textContent = seriesTitle(seriesPage);
+  $("share-dialog-error").textContent = friendsError;
+  const friends = friendsState.friends ?? [];
+  $("share-dialog-empty").hidden = friends.length > 0;
+  $("share-friend").replaceChildren(...friends.map((friend) =>
+    el("option", { value: String(friend.id), textContent: friend.name })));
+  $("share-friend").disabled = friends.length === 0;
+  const link = seriesPage.site_url ? ` ${seriesPage.site_url}` : "";
+  $("share-message").value = `Have you seen ${seriesTitle(seriesPage)}?${link}`;
+  $("share-message").disabled = friends.length === 0;
+  $("share-send").disabled = friends.length === 0;
+  $("share-dialog").showModal();
+  if (friends.length) $("share-friend").focus();
+}
+
+$("series-share").addEventListener("click", openShareDialog);
+$("share-dialog-close").addEventListener("click", closeShareDialog);
+$("share-dialog").addEventListener("click", (event) => {
+  const dialog = $("share-dialog");
+  const rect = dialog.getBoundingClientRect();
+  const outside = event.clientX < rect.left || event.clientX > rect.right
+    || event.clientY < rect.top || event.clientY > rect.bottom;
+  if (outside) closeShareDialog();
+});
+$("share-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const send = $("share-send");
+  send.disabled = true;
+  $("share-dialog-error").textContent = "";
+  try {
+    await api("/api/friends/message", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        recipient_id: Number($("share-friend").value),
+        message: $("share-message").value,
+      }),
+    });
+    closeShareDialog();
+    notice("Message sent on AniList.");
+  } catch (error) {
+    $("share-dialog-error").textContent = error.message;
+  } finally {
+    send.disabled = (friendsState.friends ?? []).length === 0;
+  }
+});
 $("series-back").addEventListener("click", closeSeries);
 $("series-add").addEventListener("click", openListDialog);
 $("list-dialog-close").addEventListener("click", closeListDialog);
@@ -1370,7 +1492,7 @@ function renderUsers() {
 }
 
 function renderAnilistRecovery() {
-  const open = !!users.anilist_recovery;
+  const open = !!users.anilist_recovery || !!users.credential_retry;
   $("recover-anilist-form").hidden = !open;
   if (!open) return;
   $("recover-redirect").textContent = users.redirect_uri || "";
@@ -1383,6 +1505,9 @@ function renderAnilistRecovery() {
 function showUserSelect() {
   seriesPage = null;
   me = null;
+  friendsState = { friends: [], watched: {} };
+  friendsError = "";
+  closeShareDialog();
   hideAppViews();
   $("user-select").hidden = false;
   $("refresh").hidden = true;
@@ -1397,6 +1522,7 @@ function showUserSelect() {
 }
 
 function promptLogin(user) {
+  sessionStorage.removeItem("media_svc_pick_user");
   loginUser = user;
   $("user-list").hidden = true;
   $("add-account").hidden = true;
@@ -1415,7 +1541,7 @@ function promptLogin(user) {
       if (!users.onboarding_complete) {
         setup = await api("/api/setup");
         me = session.account;
-        showWizard(3);
+        showWizard(1);
         return;
       }
       showSplash(session.account);
@@ -1512,6 +1638,7 @@ function showPinSetup(account) {
   $("add-password").value = "";
   $("add-user-error").textContent = "";
   $("account").textContent = account.username;
+  syncRememberMe();
   $("add-password").focus();
 }
 
@@ -1527,6 +1654,7 @@ async function enterApp() {
   setAppNav(true);
   render();
   loadNotifications();
+  loadFriends();
   checkForUpdateBanner();
   if (me?.anilist?.expired) {
     notice("This AniList connection expired. Open Settings to link it again.", true);
@@ -1599,10 +1727,14 @@ function showWizard(step = 1) {
   $("user-menu").hidden = true;
   setAppNav(false);
   wizardStep = step;
+  sessionStorage.setItem("media_svc_setup_started", "1");
+  sessionStorage.setItem("media_svc_setup_step", String(step));
+  if (location.search) history.replaceState(null, "", "/");
   renderWizard();
 }
 
 function renderWizard() {
+  sessionStorage.setItem("media_svc_setup_step", String(wizardStep));
   $("wizard-step-label").textContent = `Step ${wizardStep} of 4`;
   $("wizard-network").hidden = wizardStep !== 1;
   $("wizard-anilist").hidden = wizardStep !== 2;
@@ -1629,9 +1761,18 @@ function renderWizard() {
     $("wizard-anilist-name").textContent = linked ? `Connected as ${me.username}.` : "";
     $("setup-link-anilist").hidden = linked;
     $("setup-anilist-continue").hidden = !linked;
-    $("wizard-anilist-error").textContent = "";
+    $("wizard-anilist-error").textContent = wizardAuthError;
+    wizardAuthError = "";
   }
   if (wizardStep === 3) renderSetupSecurity();
+  syncRememberMe();
+}
+
+function syncRememberMe() {
+  const setupPin = $("setup-password")?.value.trim() || "";
+  if ($("setup-remember-label")) $("setup-remember-label").hidden = !setupPin;
+  const addPin = $("add-password")?.value.trim() || "";
+  if ($("add-remember-label")) $("add-remember-label").hidden = !addPin;
 }
 
 function renderSetupSecurity() {
@@ -1647,26 +1788,44 @@ function renderSetupSecurity() {
 function updateSetupUrls() {
   const port = Number($("setup-port").value) || 8080;
   const lan = $("setup-lan").checked;
-  $("setup-local-url").textContent = `http://127.0.0.1:${port}`;
-  const shortUrl = lan ? `http://${instanceSlug($("setup-name").value)}:${port}` : "";
+  const here = location.hostname;
+  const onThisDevice = here && here !== "127.0.0.1" && here !== "localhost";
+  $("setup-local-label").textContent = onThisDevice ? "This device" : "This computer";
+  $("setup-local-url").textContent = onThisDevice ? `http://${here}:${port}` : `http://127.0.0.1:${port}`;
+  $("setup-local-note").textContent = onThisDevice
+    ? "Use this address on this phone, TV, or computer."
+    : "Use this address on the machine running Media-Svc.";
+  const slug = instanceSlug($("setup-name").value);
   const lanUrls = (setup?.lan_urls || []).map((url) => url.replace(/:\d+$/, `:${port}`));
-  $("setup-lan-url").textContent = lan ? shortUrl : "Turn on network access to share a LAN name";
+  $("setup-lan-url").textContent = lan ? `http://${slug}.local:${port}` : "Turn on network access to share a LAN name";
   $("setup-lan-ip").textContent = lan ? (lanUrls[1] || "LAN address unavailable") : "Turn on network access to share a LAN address";
-  showLanFallback("setup-lan-fallback", lan, shortUrl, port);
+  showLanFallback("setup-lan-fallback", lan, slug, port);
   $("setup-copy-lan").hidden = !lan;
-  $("setup-copy-lan-ip").hidden = !lan;
-  $("setup-restart").hidden = !(setup && (port !== setup.listen_port || lan !== (setup.listen_host === "0.0.0.0")));
+  $("setup-copy-lan-ip").hidden = !lan || !lanUrls[1];
+  $("setup-lan-ip-row").hidden = lan && $("setup-lan-ip").textContent === $("setup-local-url").textContent;
+  const restartNeeded = !!(setup && (setup.restart_required || port !== setup.listen_port || lan !== (setup.listen_host === "0.0.0.0")));
+  $("setup-restart").hidden = !restartNeeded;
+  $("setup-restart-now").hidden = !(setup && setup.restart_required);
   applyInstance($("setup-name").value.trim() || "Media-Svc");
 }
 
-function copyText(value) {
+function copyAddress(button, value) {
+  const showCopied = () => {
+    window.clearTimeout(button.copyTimer);
+    button.classList.add("copied");
+    button.textContent = "✓ Copied";
+    button.copyTimer = window.setTimeout(() => {
+      button.classList.remove("copied");
+      button.textContent = "Copy";
+    }, 1500);
+  };
   if (copyWithFallback(value)) {
-    notice("Copied.");
+    showCopied();
     return;
   }
   if (navigator.clipboard?.writeText) {
     navigator.clipboard.writeText(value).then(
-      () => notice("Copied."),
+      showCopied,
       () => notice("Copy failed. Select the text and copy it yourself.", true),
     );
     return;
@@ -1764,6 +1923,45 @@ async function checkForUpdateBanner() {
   }
 }
 
+async function restartMediaSvc(statusId) {
+  const status = statusId ? $(statusId) : null;
+  if (status) status.textContent = "Media-Svc is restarting.";
+  const nextPort = Number(setup?.port || users?.port) || 8080;
+  const allowLan = setup ? !!setup.allow_lan : !!users?.allow_lan;
+  const path = users?.onboarding_complete ? "/api/restart" : "/api/setup/restart";
+  try {
+    const result = await api(path, { method: "POST" });
+    if (status) status.textContent = result.message || "Media-Svc is restarting.";
+    const host = location.hostname;
+    const loopback = host === "127.0.0.1" || host === "localhost";
+    const targetHost = !allowLan && !loopback ? "127.0.0.1" : host;
+    const targetPort = Number(result.port) || nextPort;
+    const sameAddress = targetHost === host && targetPort === Number(location.port || 80);
+    for (let attempt = 0; attempt < 30; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      if (!sameAddress) {
+        if (attempt >= 2) {
+          location.href = `http://${targetHost}:${targetPort}/`;
+          return;
+        }
+        continue;
+      }
+      try {
+        const response = await fetch("/healthz");
+        if (response.ok) {
+          location.reload();
+          return;
+        }
+      } catch {
+        // The restart drops the connection until Media-Svc is listening again.
+      }
+    }
+    if (status) status.textContent = "Media-Svc did not come back. Start it again.";
+  } catch (e) {
+    if (status) status.textContent = e.message;
+  }
+}
+
 async function installUpdate(statusId) {
   const status = statusId ? $(statusId) : null;
   if (status) status.textContent = "Downloading the update…";
@@ -1798,12 +1996,18 @@ async function installUpdate(statusId) {
 function renderSettingsNetwork(info) {
   const lan = !!info?.allow_lan;
   const urls = info?.lan_urls || [];
-  $("settings-lan-url").textContent = lan ? (urls[0] || "LAN name unavailable") : "Turn on network access in setup to share a LAN name";
+  const port = Number(info?.port) || 8080;
+  const host = lan ? (info?.mdns_host || "") : "";
+  const shortHost = host.replace(/\.local$/i, "");
+  $("settings-lan-url").textContent = lan
+    ? (host ? `http://${host}:${port}` : "LAN name unavailable")
+    : "Turn on network access in setup to share a LAN name";
   $("settings-lan-ip").textContent = lan ? (urls[1] || "LAN address unavailable") : "Turn on network access in setup to share a LAN address";
-  showLanFallback("settings-lan-fallback", lan, urls[0], info?.port);
+  showLanFallback("settings-lan-fallback", lan, shortHost, port);
   $("settings-redirect").textContent = info?.redirect_uri || "";
-  $("settings-copy-lan").hidden = !lan;
-  $("settings-copy-lan-ip").hidden = !lan;
+  $("settings-copy-lan").hidden = !lan || !host;
+  $("settings-copy-lan-ip").hidden = !lan || !urls[1];
+  $("settings-restart-note").hidden = !info?.restart_required;
 }
 
 function instanceSlug(name) {
@@ -1823,9 +2027,9 @@ function instanceSlug(name) {
   return trimmed || "media-svc";
 }
 
-function showLanFallback(id, lan, shortUrl, port) {
+function showLanFallback(id, lan, shortHost, port) {
   const fallback = $(id);
-  const host = lan && shortUrl ? shortUrl.replace(/^https?:\/\//, "").replace(/:\d+$/, "") : "";
+  const host = lan && shortHost ? String(shortHost).replace(/^https?:\/\//, "").replace(/\.local$/i, "").replace(/:\d+$/, "") : "";
   if (!host || host.includes(".") || host.includes(":")) {
     fallback.hidden = true;
     fallback.textContent = "";
@@ -1833,7 +2037,7 @@ function showLanFallback(id, lan, shortUrl, port) {
   }
   const usedPort = Number(port) || 8080;
   fallback.hidden = false;
-  fallback.textContent = `If ${host}:${usedPort} does not work, use ${host}.local:${usedPort} instead.`;
+  fallback.textContent = `If your router resolves the bare hostname, http://${host}:${usedPort} also works.`;
 }
 
 $("setup-start").addEventListener("click", () => {
@@ -1856,8 +2060,6 @@ $("setup-port").addEventListener("input", async () => {
   }
 });
 $("setup-lan").addEventListener("change", updateSetupUrls);
-$("setup-copy-redirect-2").addEventListener("click", () => copyText($("setup-redirect-2").textContent));
-$("recover-copy-redirect").addEventListener("click", () => copyText($("recover-redirect").textContent));
 $("recover-anilist-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   $("recover-anilist-error").textContent = "";
@@ -1879,11 +2081,13 @@ $("recover-anilist-form").addEventListener("submit", async (event) => {
     $("recover-anilist-error").textContent = e.message;
   }
 });
-$("setup-copy-lan").addEventListener("click", () => copyText($("setup-lan-url").textContent));
-$("setup-copy-lan-ip").addEventListener("click", () => copyText($("setup-lan-ip").textContent));
-$("settings-copy-lan").addEventListener("click", () => copyText($("settings-lan-url").textContent));
-$("settings-copy-lan-ip").addEventListener("click", () => copyText($("settings-lan-ip").textContent));
-$("settings-copy-redirect").addEventListener("click", () => copyText($("settings-redirect").textContent));
+document.addEventListener("click", (event) => {
+  const button = event.target.closest(".copy-field button");
+  if (!button || button.hidden) return;
+  const code = button.parentElement?.querySelector("code");
+  if (!code?.textContent) return;
+  copyAddress(button, code.textContent);
+});
 
 $("wizard-network").addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -1899,6 +2103,13 @@ $("wizard-network").addEventListener("submit", async (event) => {
       }),
     });
     applyInstance(setup.instance_name);
+    if (setup.restart_required) {
+      renderWizard();
+      $("setup-restart").hidden = false;
+      $("setup-restart-now").hidden = false;
+      $("wizard-network-error").textContent = "Restart Media-Svc before connecting AniList, so the return address matches the running server.";
+      return;
+    }
     wizardStep = 2;
     renderWizard();
   } catch (e) {
@@ -2027,6 +2238,9 @@ $("wizard-finish").addEventListener("submit", async (event) => {
       }),
     });
     const finished = await api("/api/setup/finish", { method: "POST" });
+    sessionStorage.removeItem("media_svc_setup_started");
+    sessionStorage.removeItem("media_svc_setup_step");
+    history.replaceState(null, "", "/");
     showSplash(finished.account);
   } catch (e) {
     $("wizard-finish-error").textContent = e.message;
@@ -2054,6 +2268,7 @@ $("factory-reset-form").addEventListener("submit", async (event) => {
       body: JSON.stringify({ confirm: $("factory-reset-confirm").value }),
     });
     sessionStorage.removeItem("media_svc_setup_started");
+    sessionStorage.removeItem("media_svc_setup_step");
     location.replace("/");
   } catch (e) {
     $("factory-reset-error").textContent = e.message;
@@ -2433,6 +2648,8 @@ $("settings-check-update").addEventListener("click", async () => {
 });
 $("settings-install-update").addEventListener("click", () => installUpdate("settings-update-status"));
 $("update-now").addEventListener("click", () => installUpdate());
+$("setup-restart-now").addEventListener("click", () => restartMediaSvc("wizard-network-error"));
+$("settings-restart").addEventListener("click", () => restartMediaSvc("settings-error"));
 $("settings-rerun").addEventListener("click", async () => {
   try {
     setup = await api("/api/setup/reopen", { method: "POST" });
@@ -2442,9 +2659,12 @@ $("settings-rerun").addEventListener("click", async () => {
   }
 });
 
+$("setup-password").addEventListener("input", syncRememberMe);
+$("add-password").addEventListener("input", syncRememberMe);
 $("switch-user").addEventListener("click", async () => {
   try {
     await api("/api/session", { method: "DELETE" });
+    sessionStorage.setItem("media_svc_pick_user", "1");
     library = { entries: [], providers: library.providers ?? [] };
     users = await api("/api/users");
     showUserSelect();
@@ -2470,34 +2690,55 @@ async function start() {
     const session = await api("/api/session");
     me = session.account;
     const error = params.get("auth_error");
-    if (error) notice(AUTH_ERRORS[error] ?? "Connecting to AniList failed. See the server log.", true);
-    if (session.account && !session.account.pin_set && params.has("set_pin")) {
-      if (!users.onboarding_complete) {
-        setup = await api("/api/setup");
-        showWizard(3);
-      } else {
-        showPinSetup(session.account);
-      }
-      return;
-    }
+    const authMessage = error ? (AUTH_ERRORS[error] ?? "Connecting to AniList failed. See the server log.") : "";
+    if (error && users.onboarding_complete) notice(authMessage, true);
     if (!users.onboarding_complete) {
-      if (!session.account && users.users.some((user) => user.anilist_linked)) {
+      if (!session.account && users.users.length === 1 && !users.users[0].pin_set) {
+        const signed = await api("/api/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ user_id: users.users[0].id, remember: false }),
+        });
+        me = signed.account;
+        session.account = signed.account;
+      } else if (!session.account && users.users.length) {
         showUserSelect();
-        const choose = Number(params.get("choose"));
-        const picked = users.users.find((user) => user.id === choose);
-        if (picked) promptLogin(picked);
         return;
       }
       setup = await api("/api/setup");
-      if (session.account || params.has("connected") || params.has("set_pin")) {
+      if (error) {
+        wizardAuthError = authMessage;
+        showWizard(2);
+        return;
+      }
+      if (params.has("connected") || params.has("set_pin")) {
         showWizard(3);
-      } else if (sessionStorage.getItem("media_svc_setup_started") === "1") {
+        if (params.has("connected")) notice("AniList connected.");
+        return;
+      }
+      const savedStep = Number(sessionStorage.getItem("media_svc_setup_step"));
+      if (setup.restart_required) {
+        showWizard(1);
+      } else if (savedStep >= 1 && savedStep <= 4) {
+        showWizard(savedStep);
+      } else if (setup.anilist_configured && !(session.account?.anilist_linked || session.account?.anilist)) {
+        showWizard(2);
+      } else if (users.users.length || sessionStorage.getItem("media_svc_setup_started") === "1") {
         showWizard(1);
       } else {
         showLanding();
       }
-      if (params.has("connected")) notice("AniList connected.");
       return;
+    }
+    if (location.search) history.replaceState(null, "", location.pathname === "/" ? "/" : location.pathname);
+    if (!session.account && users.users.length === 1 && !users.users[0].pin_set && users.users[0].anilist_linked !== false && sessionStorage.getItem("media_svc_pick_user") !== "1") {
+      const signed = await api("/api/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ user_id: users.users[0].id, remember: true }),
+      });
+      session.account = signed.account;
+      me = signed.account;
     }
     if (!session.account) {
       showUserSelect();

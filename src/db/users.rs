@@ -76,10 +76,6 @@ pub fn password_hash(c: &Connection, id: i64) -> Result<Option<String>> {
         .optional()
 }
 
-pub fn count(c: &Connection) -> Result<i64> {
-    c.query_row("SELECT count(*) FROM local_users", [], |r| r.get(0))
-}
-
 pub fn create(c: &Connection, username: &str, password_hash: &str, avatar: Option<&str>) -> Result<LocalUser> {
     c.execute(
         "INSERT INTO local_users (username, password_hash, avatar, pin_set) VALUES (?1, ?2, ?3, ?4)",

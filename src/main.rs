@@ -123,6 +123,17 @@ async fn run(args: Args) -> Result<(), String> {
         .call_sync(|c| db::settings::load(c, &config, &secrets))
         .map_err(|e| format!("cannot load saved settings: {e}"))?;
     db::settings::apply_env_locks(&mut runtime, &config, locks);
+    if !locks.redirect
+        && crate::mdns::lan_enabled(&runtime.bind_host)
+        && db::settings::loopback_redirect(&runtime.anilist.redirect_uri)
+    {
+        let redirect = db::settings::default_redirect_uri(&runtime.bind_host, runtime.port, &runtime.instance_name);
+        if let Err(e) = db.call_sync(|c| db::settings::save_redirect(c, &redirect)) {
+            return Err(format!("cannot save the AniList return address: {e}"));
+        }
+        tracing::info!(redirect = %redirect, "AniList return address now uses the LAN address");
+        runtime.anilist.redirect_uri = redirect;
+    }
     let addr = runtime
         .bind_addr()
         .parse::<std::net::SocketAddr>()
@@ -147,18 +158,17 @@ async fn run(args: Args) -> Result<(), String> {
         listen_port,
         data_dir: data_dir.clone(),
         config,
-        oauth_states: Arc::default(),
         refresh_lock: Arc::default(),
         discover_cache: Arc::default(),
+        friends_cache: Arc::default(),
         mdns: Arc::default(),
+        credential_retry: Arc::default(),
         db,
     };
 
     tokio::spawn(sync::run(state.clone()));
 
-    let listener = tokio::net::TcpListener::bind(addr)
-        .await
-        .map_err(|e| format!("cannot listen on {addr}: {e}"))?;
+    let listener = bind_listener(addr).await?;
     info!(%addr, data_dir = %data_dir.display(), "media-svc listening");
     if mdns::lan_enabled(&listen_host) {
         let port = listen_port;
@@ -274,6 +284,24 @@ fn scrub_config_credentials(path: &std::path::Path) -> Result<bool, String> {
         std::fs::write(path, out).map_err(|e| e.to_string())?;
     }
     Ok(changed)
+}
+
+async fn bind_listener(addr: std::net::SocketAddr) -> Result<tokio::net::TcpListener, String> {
+    let mut last = None;
+    for _ in 0..20 {
+        match tokio::net::TcpListener::bind(addr).await {
+            Ok(listener) => return Ok(listener),
+            Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {
+                last = Some(e);
+                tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+            }
+            Err(e) => return Err(format!("cannot listen on {addr}: {e}")),
+        }
+    }
+    Err(format!(
+        "cannot listen on {addr}: {}",
+        last.map(|e| e.to_string()).unwrap_or_else(|| "address is still in use".into())
+    ))
 }
 
 async fn shutdown_signal() {

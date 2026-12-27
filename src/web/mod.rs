@@ -3,6 +3,7 @@
 mod airing;
 mod auth;
 mod discover;
+mod friends;
 mod error;
 mod library;
 mod play;
@@ -33,10 +34,7 @@ use serde_json::{json, Value};
 use tracing::{info, info_span, Instrument};
 
 use crate::{
-    anilist::{
-        oauth::{random_hex, OAuthStates},
-        AniListClient,
-    },
+    anilist::{oauth::random_hex, AniListClient},
     config::{AniListConfig, Config, CALLBACK_PATH},
     db::{settings::EnvLocks, settings::RuntimeSettings, Db},
     resolver::ProviderResolver,
@@ -55,13 +53,16 @@ pub struct AppState {
     pub anilist: AniListClient,
     pub resolver: Arc<dyn ProviderResolver>,
     pub proxy: crate::proxy::Proxy,
-    pub oauth_states: Arc<OAuthStates>,
     /// Held while a library refresh runs, so only one hits AniList at a time.
     pub refresh_lock: Arc<tokio::sync::Mutex<()>>,
     /// Short-lived AniList discover pages, keyed by normalized query/sort/page.
     pub discover_cache: Arc<discover::DiscoverCache>,
+    /// Followed AniList users and the titles they have watched.
+    pub friends_cache: Arc<std::sync::Mutex<friends::FriendsCache>>,
     /// LAN hostname advertisement, present only while Media-Svc listens on the LAN.
     pub mdns: Arc<std::sync::Mutex<Option<crate::mdns::Advertiser>>>,
+    /// Set when AniList refuses a sign-in, so the client ID and secret can be entered again.
+    pub credential_retry: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl AppState {
@@ -100,6 +101,7 @@ pub fn router(state: AppState) -> Router {
         .route("/qrcode.js", get(|| asset("text/javascript; charset=utf-8", include_str!("ui/qrcode.js"))))
         .route("/style.css", get(|| asset("text/css; charset=utf-8", include_str!("ui/style.css"))))
         .route("/logo.png", get(logo_png))
+        .route("/friend-icon.png", get(friend_icon_png))
         .route("/fonts/Inter.woff2", get(inter_font))
         .route("/fonts/OFL.txt", get(|| asset("text/plain; charset=utf-8", include_str!("ui/fonts/OFL.txt"))))
         .route("/healthz", get(healthz))
@@ -124,6 +126,8 @@ pub fn router(state: AppState) -> Router {
         .route("/api/setup/defaults", post(setup::save_defaults))
         .route("/api/setup/finish", post(setup::finish))
         .route("/api/setup/reopen", post(setup::reopen))
+        .route("/api/setup/restart", post(setup::restart))
+        .route("/api/restart", post(setup::restart))
         .route("/api/update", get(update::status))
         .route("/api/update/check", post(update::check))
         .route("/api/update/install", post(update::install))
@@ -137,6 +141,8 @@ pub fn router(state: AppState) -> Router {
         .route("/api/discover", get(discover::search))
         .route("/api/discover/filters", get(discover::list_filters))
         .route("/api/series/{anilist_id}", get(series::get))
+        .route("/api/friends", get(friends::list))
+        .route("/api/friends/message", post(friends::message))
         .route("/api/library/entry", post(discover::save_entry))
         .route("/api/library/{anilist_id}/source", post(library::set_source))
         .route("/api/library/{anilist_id}/override", post(library::set_override))
@@ -178,6 +184,16 @@ async fn logo_png() -> impl IntoResponse {
             (header::CONTENT_SECURITY_POLICY, ASSET_CSP),
         ],
         include_bytes!("ui/logo.png").as_slice(),
+    )
+}
+
+async fn friend_icon_png() -> impl IntoResponse {
+    (
+        [
+            (header::CONTENT_TYPE, "image/png"),
+            (header::CONTENT_SECURITY_POLICY, ASSET_CSP),
+        ],
+        include_bytes!("ui/friend-icon.png").as_slice(),
     )
 }
 

@@ -95,6 +95,8 @@ pub async fn list_users(State(app): State<AppState>) -> Result<Json<serde_json::
         "users": users,
         "anilist_configured": configured,
         "anilist_recovery": settings.onboarding_complete && token_count == 0,
+        "credential_retry": settings.onboarding_complete
+            && app.credential_retry.load(std::sync::atomic::Ordering::Relaxed),
         "client_id": settings.anilist.client_id,
         "client_secret_set": !settings.anilist.client_secret.is_empty(),
         "instance_name": settings.instance_name,
@@ -104,6 +106,8 @@ pub async fn list_users(State(app): State<AppState>) -> Result<Json<serde_json::
         "lan_urls": lan_urls(&settings),
         "redirect_uri": settings.anilist.redirect_uri,
         "port": settings.port,
+        "listen_port": app.listen_port,
+        "restart_required": settings.bind_host != app.listen_host || settings.port != app.listen_port,
     })))
 }
 
