@@ -1,0 +1,46 @@
+# Copy to ./config.toml. Every key is optional. Environment overrides:
+#   MEDIA_SVC_BIND_ADDR, MEDIA_SVC_DATA_DIR, MEDIA_SVC_ANILIST_CLIENT_ID,
+#   MEDIA_SVC_ANILIST_CLIENT_SECRET, MEDIA_SVC_ANILIST_REDIRECT_URI
+
+[server]
+bind_addr = "0.0.0.0:8080"
+data_dir = "./data"
+
+[anilist]
+# Create a client at https://anilist.co/settings/developer
+client_id = ""
+client_secret = ""
+# Must match the redirect URL registered on AniList exactly, and the browser
+# you connect from must be able to open it.
+redirect_uri = "http://media-svc:8080/auth/anilist/callback"
+
+[proxy]
+request_timeout_secs = 20
+max_concurrent_relays = 32
+
+# Airing schedule window and AniList cache. TTL must stay between 900 and 1800 seconds.
+[airing]
+past_hours = 24
+ahead_days = 7
+cache_ttl_secs = 1200
+
+# Optional. When set, playback can resolve episode IDs from
+# GET {catalog_api_base}/series/{provider_series_id}. Leave unset to skip that step.
+# catalog_api_base = "https://catalog.example.invalid"
+
+# One table per provider. Templates may use {base_url}, {mal_id}, {anilist_id},
+# {ep}, {lang}, and {episode_embed_id}. Hosts and URLs live only in this file.
+# `allowed_hosts` limits which hosts a manual URL for this provider may point at;
+# "*.host" covers subdomains, empty allows any.
+[providers.example]
+enabled = true
+mode = "hls"
+base_url = "https://example.invalid"
+allowed_origin = "https://example.invalid"
+direct_template = "{base_url}/mal/{mal_id}/{ep}/{lang}"
+anilist_id_template = "{base_url}/anilist/{anilist_id}/{ep}/{lang}"
+catalog_template = "{base_url}/s/{episode_embed_id}/{lang}"
+user_agent = "Mozilla/5.0"
+referer = "https://example.invalid/"
+origin = "https://example.invalid"
+allowed_hosts = ["example.invalid", "*.example.invalid"]

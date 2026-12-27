@@ -1,0 +1,31 @@
+# Shipped defaults. Provider and catalog URLs live here.
+# AniList client id and client secret are entered during onboarding and stored
+# encrypted in the local database, not in this file.
+
+catalog_api_base = "https://anikotoapi.site"
+
+[server]
+bind_addr = "0.0.0.0:8080"
+data_dir = "./data"
+
+[anilist]
+client_id = ""
+client_secret = ""
+redirect_uri = "http://media-svc:8080/auth/anilist/callback"
+
+[proxy]
+request_timeout_secs = 20
+max_concurrent_relays = 32
+
+[airing]
+past_hours = 24
+ahead_days = 7
+cache_ttl_secs = 1200
+
+[providers.primary]
+enabled = true
+mode = "embed"
+base_url = "https://megaplay.buzz"
+allowed_origin = "https://megaplay.buzz"
+direct_template = "{base_url}/stream/mal/{mal_id}/{ep}/{lang}"
+catalog_template = "{base_url}/stream/s-2/{episode_embed_id}/{lang}"

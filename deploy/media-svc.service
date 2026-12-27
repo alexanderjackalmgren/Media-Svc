@@ -1,0 +1,22 @@
+[Unit]
+Description=Media-Svc LAN media relay and AniList sync
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=media-svc
+Group=media-svc
+Environment=MEDIA_SVC_DATA_DIR=/var/lib/media-svc
+ExecStart=/usr/local/bin/media-svc --config /etc/media-svc/config.toml
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/media-svc
+StateDirectory=media-svc
+ConfigurationDirectory=media-svc
+
+[Install]
+WantedBy=multi-user.target

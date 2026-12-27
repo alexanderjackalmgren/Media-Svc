@@ -1,0 +1,414 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Media-Svc</title>
+  <link rel="icon" href="data:,">
+  <link rel="preload" href="/fonts/Inter.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/hls.js"></script>
+  <script src="/qrcode.js"></script>
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <button id="brand" class="brand" type="button">
+      <img class="brand-mark" src="/logo.png" alt="">
+      <span id="instance-name">Media-Svc</span>
+    </button>
+    <nav id="app-nav" class="nav-pills" aria-label="Primary" hidden>
+      <button id="nav-library" type="button">Library</button>
+      <button id="nav-discover" type="button">Discover</button>
+      <button id="nav-airing" type="button">Airing</button>
+      <button id="nav-settings" type="button">Settings</button>
+    </nav>
+    <div class="topbar-user">
+      <p id="account" hidden></p>
+      <button id="notify-bell" class="notify-bell" type="button" hidden aria-haspopup="dialog" aria-expanded="false" aria-controls="notify-pop" aria-label="Airing alerts">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a6 6 0 0 0-6 6v2.2c0 .7-.2 1.4-.6 2L4 16h16l-1.4-2.8c-.4-.6-.6-1.3-.6-2V9a6 6 0 0 0-6-6zm0 18a2.5 2.5 0 0 0 2.4-2H9.6A2.5 2.5 0 0 0 12 21z"/></svg>
+        <span id="notify-count" class="notify-count" hidden>0</span>
+      </button>
+      <div id="notify-pop" class="notify-pop" hidden role="dialog" aria-label="Recently aired">
+        <p class="section-label">Recently aired</p>
+        <ul id="notify-list"></ul>
+        <p id="notify-empty" class="muted" hidden>No recent airing alerts.</p>
+      </div>
+      <button id="user-menu" type="button" hidden aria-haspopup="menu" aria-expanded="false" aria-controls="user-pop"></button>
+      <div id="user-pop" class="user-pop" hidden role="menu">
+        <button id="refresh" type="button" role="menuitem" hidden>Refresh library</button>
+        <button id="settings-open" type="button" role="menuitem" hidden>Settings</button>
+        <button id="switch-user" type="button" role="menuitem" hidden>Switch user</button>
+      </div>
+      <a id="connect" class="button primary" href="/auth/anilist/start" hidden>Connect AniList</a>
+    </div>
+  </header>
+
+  <main>
+    <p id="notice" role="status" hidden></p>
+    <section id="wizard" class="panel" hidden>
+      <p class="section-label" id="wizard-step-label">Step 1 of 4</p>
+      <h2 id="wizard-title">Identity and network</h2>
+      <form id="wizard-network" class="wizard-panel">
+        <label>Instance name <input id="setup-name" maxlength="48" autocomplete="off"></label>
+        <label>Port <input id="setup-port" type="number" min="1024" max="65535" step="1"></label>
+        <p id="setup-port-status" class="muted"></p>
+        <label class="remember-user"><input id="setup-lan" type="checkbox"> Allow other network devices to connect</label>
+        <p>Local URL: <code id="setup-local-url"></code></p>
+        <p>LAN URL: <code id="setup-lan-url"></code></p>
+        <p>AniList redirect URI: <code id="setup-redirect"></code> <button id="setup-copy-redirect" type="button">Copy</button></p>
+        <p id="setup-restart" class="muted" hidden>Changing the bind address or port takes effect after Media-Svc restarts.</p>
+        <p id="wizard-network-error" class="error" role="alert"></p>
+        <button type="submit" class="primary">Continue</button>
+      </form>
+      <form id="wizard-anilist" class="wizard-panel" hidden>
+        <ol class="setup-steps">
+          <li>Open <a href="https://anilist.co/settings/developer" target="_blank" rel="noopener noreferrer">anilist.co/settings/developer</a> and create an API client.</li>
+          <li>Paste the redirect URI below into the client.</li>
+          <li>Copy the Client ID and Client Secret into the fields here.</li>
+        </ol>
+        <p>Redirect URI: <code id="setup-redirect-2"></code> <button id="setup-copy-redirect-2" type="button">Copy</button></p>
+        <p><a class="button" href="https://anilist.co/signup" target="_blank" rel="noopener noreferrer">Create AniList Account</a></p>
+        <p class="muted">New to AniList? Create an account first, then come back here to register the API client.</p>
+        <label>Client ID <input id="setup-client-id" maxlength="128" autocomplete="off" spellcheck="false"></label>
+        <label>Client Secret <input id="setup-client-secret" type="password" maxlength="256" autocomplete="new-password"></label>
+        <p id="setup-secret-hint" class="muted" hidden>A client secret is already saved. Leave this blank to keep it.</p>
+        <p id="wizard-anilist-error" class="error" role="alert"></p>
+        <div class="user-actions">
+          <button id="wizard-anilist-back" type="button">Back</button>
+          <button type="submit" class="primary">Continue</button>
+        </div>
+      </form>
+      <form id="wizard-user" class="wizard-panel" hidden>
+        <p class="muted" id="wizard-user-existing">Connect AniList. The profile uses that account name. A PIN is optional.</p>
+        <p id="wizard-anilist-name" hidden></p>
+        <div id="wizard-user-fields" hidden>
+          <label>PIN, optional <input id="setup-password" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password"></label>
+          <p class="muted">Leave the PIN blank to sign in with no PIN. A PIN must be 4 to 8 digits.</p>
+          <label class="remember-user"><input id="setup-remember" type="checkbox" checked> Remember me on this browser</label>
+        </div>
+        <p id="wizard-user-error" class="error" role="alert"></p>
+        <div class="user-actions">
+          <button id="wizard-user-back" type="button">Back</button>
+          <a id="setup-link-anilist" class="button primary" href="/auth/anilist/start">Connect AniList</a>
+          <button id="setup-create-user" type="submit" class="primary" hidden>Continue</button>
+          <button id="setup-skip-anilist" type="button" hidden>Continue</button>
+        </div>
+      </form>
+      <form id="wizard-finish" class="wizard-panel" hidden>
+        <label>Default audio
+          <select id="setup-audio">
+            <option value="sub">Sub</option>
+            <option value="dub">Dub</option>
+          </select>
+        </label>
+        <label>Auto-sync completion <input id="setup-threshold" type="number" min="50" max="95" step="1" value="80">%</label>
+        <p class="muted">Switching to dub on the player saves that choice on your profile. Progress syncs once playback crosses this threshold.</p>
+        <p id="wizard-finish-error" class="error" role="alert"></p>
+        <div class="user-actions">
+          <button id="wizard-finish-back" type="button">Back</button>
+          <button type="submit" class="primary">Finish setup</button>
+        </div>
+      </form>
+    </section>
+    <section id="totp-setup" class="panel" hidden>
+      <h2 id="totp-setup-title">Optional PIN recovery</h2>
+      <p class="muted">Bind an authenticator app if you want a way back in when the PIN is forgotten.</p>
+      <label id="totp-pin-label">Current PIN <input id="totp-current-pin" type="password" inputmode="numeric" maxlength="8" autocomplete="current-password"></label>
+      <p id="totp-offer-error" class="error" role="alert"></p>
+      <div id="totp-offer" class="user-actions">
+        <button id="totp-skip" type="button">Skip</button>
+        <button id="totp-begin" type="button" class="primary">Bind authenticator</button>
+      </div>
+      <div id="totp-enroll" hidden>
+        <p class="muted">Scan this QR code with Authy or another authenticator app, then enter the 6-digit code.</p>
+        <img id="totp-qr" alt="Authenticator QR code" width="220" height="220">
+        <p class="totp-secret-line"><code id="totp-secret"></code></p>
+        <p class="totp-manual"><a id="totp-otpauth" href="#">Open in authenticator</a></p>
+        <label id="totp-enroll-pin-label">Current PIN <input id="totp-enroll-pin" type="password" inputmode="numeric" maxlength="8" autocomplete="current-password"></label>
+        <label>Authenticator code <input id="totp-code" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></label>
+        <p id="totp-error" class="error" role="alert"></p>
+        <div class="user-actions">
+          <button id="totp-cancel" type="button">Cancel</button>
+          <button id="totp-confirm" type="button" class="primary">Confirm</button>
+        </div>
+      </div>
+    </section>
+    <section id="splash" hidden>
+      <img id="splash-avatar" alt="">
+      <div id="splash-fallback" class="avatar-fallback" hidden></div>
+      <h2 id="splash-text"></h2>
+      <p class="muted">Click to continue</p>
+    </section>
+    <section id="user-select" class="panel" hidden>
+      <img class="login-logo" src="/logo.png" alt="">
+      <h2>Who’s watching?</h2>
+      <p class="muted">Choose an AniList account. Accounts with a PIN ask for it first.</p>
+      <ul id="user-list" class="user-grid"></ul>
+      <p id="user-empty" class="muted" hidden>No accounts are stored yet.</p>
+      <form id="login-form" hidden>
+        <p id="login-name"></p>
+        <label>PIN <input id="login-password" type="password" inputmode="numeric" minlength="4" maxlength="8" pattern="[0-9]{4,8}" autocomplete="current-password"></label>
+        <label class="remember-user"><input id="remember-user" type="checkbox"> Remember me on this browser</label>
+        <p id="login-error" class="error" role="alert"></p>
+        <div class="user-actions">
+          <button id="login-back" type="button">Back</button>
+          <button id="login-recover" type="button" hidden>Forgot PIN</button>
+          <button type="submit" class="primary">Sign in</button>
+        </div>
+      </form>
+      <form id="recover-form" hidden>
+        <h3>Recover PIN</h3>
+        <p id="recover-name" class="muted"></p>
+        <label>Authenticator code <input id="recover-code" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" autocomplete="one-time-code" required></label>
+        <label>New PIN, optional <input id="recover-pin" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password"></label>
+        <p class="muted">Leave the new PIN blank to remove it. A PIN must be 4 to 8 digits.</p>
+        <label class="remember-user"><input id="recover-remember" type="checkbox"> Remember me on this browser</label>
+        <p id="recover-error" class="error" role="alert"></p>
+        <div class="user-actions">
+          <button id="recover-back" type="button">Back</button>
+          <button type="submit" class="primary">Reset PIN</button>
+        </div>
+      </form>
+      <form id="add-user-form" hidden>
+        <h3>Optional PIN</h3>
+        <p id="add-user-name" class="muted"></p>
+        <label>PIN <input id="add-password" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password"></label>
+        <p class="muted">Leave blank to use this account with no PIN.</p>
+        <label class="remember-user"><input id="add-remember" type="checkbox" checked> Remember me on this browser</label>
+        <p id="add-user-error" class="error" role="alert"></p>
+        <div class="user-actions">
+          <button id="add-user-cancel" type="button">Cancel</button>
+          <button id="add-skip-pin" type="button">Continue without PIN</button>
+          <button type="submit" class="primary">Save PIN</button>
+        </div>
+      </form>
+      <div class="user-actions">
+        <a id="add-account" class="button primary" href="/auth/anilist/start">Add AniList account</a>
+      </div>
+    </section>
+    <section id="settings-view" class="panel" hidden>
+      <div class="settings-head">
+        <button id="settings-back" type="button">Back</button>
+        <h2>Settings</h2>
+      </div>
+      <label class="remember-user"><input id="settings-hide-adult" type="checkbox"> Hide 18+ / adult tags and results</label>
+      <label>Default audio
+        <select id="settings-audio">
+          <option value="sub">Sub</option>
+          <option value="dub">Dub</option>
+        </select>
+      </label>
+      <label class="remember-user"><input id="settings-tunnel" type="checkbox"> Play through Media-Svc</label>
+      <p class="muted">Turn this on if a network blocks streaming sites. Media-Svc fetches the video and sends it here, so this browser only needs to reach Media-Svc. Works on the LAN and over Tailscale.</p>
+      <p id="settings-anilist" class="muted"></p>
+      <label>Current PIN <input id="settings-current-pin" type="password" inputmode="numeric" maxlength="8" autocomplete="current-password"></label>
+      <label>New PIN <input id="settings-pin" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password"></label>
+      <p class="muted">A PIN is optional. A PIN must be 4 to 8 digits.</p>
+      <div class="user-actions">
+        <button id="settings-save-pin" type="button" class="primary">Save PIN</button>
+        <button id="settings-remove-pin" type="button">Remove PIN</button>
+      </div>
+      <p id="settings-totp" class="muted"></p>
+      <label id="settings-totp-code-label" hidden>Authenticator code <input id="settings-totp-code" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></label>
+      <div class="user-actions">
+        <button id="settings-totp-bind" type="button" class="primary">Bind authenticator</button>
+        <button id="settings-totp-unbind" type="button">Unbind authenticator</button>
+      </div>
+      <div class="user-actions">
+        <a id="settings-link" class="button primary" href="/auth/anilist/start">Link AniList</a>
+        <button id="settings-unlink" type="button">Unlink AniList</button>
+      </div>
+      <details class="settings-advanced">
+        <summary>Server / Advanced</summary>
+        <p class="muted">Run the first-run wizard again to change the instance name, port, or server AniList app.</p>
+        <button id="settings-rerun" type="button">Re-run setup wizard</button>
+      </details>
+      <p id="settings-error" class="error" role="alert"></p>
+    </section>
+    <section id="player" hidden>
+      <div class="player-bar">
+        <button id="player-back" type="button">Back</button>
+        <h2 id="player-title"></h2>
+        <label class="episode-label">Episode <input id="player-episode" type="number" min="1" step="1"></label>
+        <div id="player-lang" class="lang-toggle" role="group" aria-label="Audio">
+          <button type="button" data-lang="sub" aria-pressed="true">Sub</button>
+          <button type="button" data-lang="dub" aria-pressed="false">Dub</button>
+        </div>
+      </div>
+      <p id="player-sync" class="muted" hidden></p>
+      <video id="video" controls playsinline></video>
+      <iframe id="embed" title="Embedded player" hidden sandbox="allow-scripts allow-same-origin allow-presentation" referrerpolicy="origin"></iframe>
+      <form id="override-form" class="panel" hidden>
+        <h3>Add a source</h3>
+        <p class="muted">No playable source is configured for this episode. Link a catalog series or paste a URL.</p>
+        <label>Catalog series ID <input name="provider_series_id" maxlength="256" autocomplete="off" spellcheck="false"></label>
+        <label>Provider <select name="provider"></select></label>
+        <label>URL <input name="url" maxlength="4096" autocomplete="off" spellcheck="false"></label>
+        <label>Mode
+          <select name="mode">
+            <option value="hls">HLS / file</option>
+            <option value="embed">Embed</option>
+          </select>
+        </label>
+        <label>Scope
+          <select name="scope">
+            <option value="series">Series-wide</option>
+            <option value="episode">This episode only</option>
+          </select>
+        </label>
+        <p id="override-error" class="error" role="alert"></p>
+        <button type="submit" class="primary">Save and play</button>
+      </form>
+      <p id="player-error" class="error" role="alert"></p>
+      <details id="player-diag-wrap">
+        <summary>Proxy diagnostics</summary>
+        <pre id="player-diag"></pre>
+      </details>
+    </section>
+    <section id="series-view" hidden>
+      <div id="series-banner" class="series-banner"></div>
+      <div class="series-shell">
+        <div class="series-toolbar">
+          <button id="series-back" type="button">Back</button>
+        </div>
+        <div class="series-layout">
+          <img id="series-cover" alt="">
+          <div class="series-main">
+            <h2 id="series-title"></h2>
+            <p id="series-romaji" class="series-romaji" hidden></p>
+            <div id="series-badges" class="series-badges"></div>
+            <div class="series-controls">
+              <button id="series-watch" type="button" class="primary watch-cta">Watch</button>
+              <button id="series-add" type="button" class="primary" hidden>Add to list</button>
+              <button id="series-plus" type="button" aria-label="Increase progress by one episode">+1 Episode</button>
+              <button id="series-minus" type="button" aria-label="Decrease progress by one episode">-1 Episode</button>
+              <div id="series-lang" class="lang-toggle" role="group" aria-label="Audio">
+                <button type="button" data-lang="sub" aria-pressed="true">Sub</button>
+                <button type="button" data-lang="dub" aria-pressed="false">Dub</button>
+              </div>
+              <label id="series-status-wrap" class="status-pill">
+                <span class="sr-only">List status</span>
+                <select id="series-status"></select>
+              </label>
+              <a id="series-anilist" class="button" target="_blank" rel="noopener noreferrer">AniList</a>
+            </div>
+            <p id="series-meta" class="series-meta"></p>
+            <p id="series-studios" hidden></p>
+            <p id="series-source" hidden></p>
+            <p id="series-progress" hidden></p>
+            <h3 class="section-label">Synopsis</h3>
+            <p id="series-synopsis"></p>
+            <button id="series-synopsis-more" type="button" class="text-button" hidden>Show more</button>
+            <div id="series-genres" hidden></div>
+          </div>
+          <aside class="series-episodes">
+            <div class="series-episodes-head">
+              <p class="section-label">Episodes</p>
+              <span class="muted">Tap to play</span>
+            </div>
+            <div id="series-episode-grid" class="episode-grid"></div>
+            <p class="series-legend">
+              <span><i class="watched-dot"></i> Watched</span>
+              <span><i class="unwatched-dot"></i> Unwatched</span>
+              <span><i class="next-dot"></i> Next Up</span>
+            </p>
+          </aside>
+        </div>
+        <section class="series-below">
+          <h3 class="section-label">Relations</h3>
+          <ul id="series-relations" class="relation-grid"></ul>
+        </section>
+      </div>
+    </section>
+    <section id="airing-view" hidden>
+      <div class="library-head">
+        <h2>Airing</h2>
+        <label class="remember-user"><input id="airing-planning" type="checkbox"> Include planning</label>
+      </div>
+      <p id="airing-meta" class="muted"></p>
+      <div id="airing-groups"></div>
+      <p id="airing-empty" class="muted" hidden>No episodes in this window.</p>
+      <p id="airing-error" class="error" role="alert"></p>
+    </section>
+    <div id="library-view" hidden>
+      <div class="library-head">
+        <nav id="tabs" aria-label="Library views"></nav>
+        <p id="library-meta" class="muted"></p>
+      </div>
+      <div id="controls" hidden>
+        <input id="search" type="search" placeholder="Search titles" aria-label="Search titles">
+      </div>
+      <div id="discover-controls" hidden>
+        <input id="discover-search" type="search" placeholder="Search AniList" aria-label="Search AniList" maxlength="100">
+        <div id="discover-chips" role="group" aria-label="Discover sort">
+          <button type="button" data-sort="TRENDING_DESC">Trending</button>
+          <button type="button" data-sort="POPULARITY_DESC">Popular</button>
+          <button type="button" data-sort="SCORE_DESC">Top Rated</button>
+        </div>
+        <button id="discover-filters-toggle" type="button" aria-expanded="false" aria-controls="discover-filters">Filters</button>
+      </div>
+      <div id="discover-filters" hidden>
+        <div>
+          <h3 class="section-label">Genres</h3>
+          <div id="discover-genres" class="filter-chips" role="group" aria-label="Genres"></div>
+        </div>
+        <div>
+          <h3 class="section-label">Tags</h3>
+          <div id="discover-selected-tags" class="filter-chips" hidden></div>
+          <input id="discover-tag-search" type="search" placeholder="Search tags" aria-label="Search tags" maxlength="80">
+          <div id="discover-tags" class="tag-list" role="listbox" aria-label="Tags" aria-multiselectable="true"></div>
+        </div>
+      </div>
+      <div id="discover-active" hidden>
+        <div id="discover-pills" class="filter-pills"></div>
+        <button id="discover-clear" type="button">Clear all</button>
+      </div>
+      <ul id="grid"></ul>
+      <ul id="discover-grid" hidden></ul>
+      <p id="empty" class="muted" hidden></p>
+    </div>
+  </main>
+
+  <dialog id="dialog" aria-labelledby="dialog-title">
+    <h2 id="dialog-title"></h2>
+    <p id="dialog-progress" class="muted"></p>
+    <div class="dialog-play">
+      <label>Episode <input id="dialog-episode" type="number" min="1" step="1"></label>
+      <div id="dialog-lang" class="lang-toggle" role="group" aria-label="Audio">
+        <button type="button" data-lang="sub" aria-pressed="true">Sub</button>
+        <button type="button" data-lang="dub" aria-pressed="false">Dub</button>
+      </div>
+      <div id="dialog-episodes" class="episode-grid"></div>
+    </div>
+    <ul id="dialog-sources"></ul>
+    <form id="source-form">
+      <h3>Set a source</h3>
+      <label>Provider <select name="provider"></select></label>
+      <label>Type
+        <select name="kind">
+          <option value="url">URL</option>
+          <option value="id">Provider ID</option>
+        </select>
+      </label>
+      <label>Value <input name="value" required maxlength="4096" autocomplete="off" spellcheck="false"></label>
+      <p id="source-error" class="error" role="alert"></p>
+      <div class="actions">
+        <a id="dialog-link" target="_blank" rel="noopener noreferrer">View on AniList</a>
+        <button id="dialog-close" type="button">Close</button>
+        <button id="dialog-play" type="button" class="primary">Play</button>
+        <button type="submit" class="primary">Save source</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="list-dialog" aria-labelledby="list-dialog-title">
+    <h2 id="list-dialog-title">Add to list</h2>
+    <p id="list-dialog-series" class="muted"></p>
+    <div id="list-dialog-choices" class="list-choices"></div>
+    <p id="list-dialog-error" class="error" role="alert"></p>
+    <div class="actions">
+      <button id="list-dialog-close" type="button">Cancel</button>
+    </div>
+  </dialog>
+</body>
+</html>

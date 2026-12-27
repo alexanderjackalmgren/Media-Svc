@@ -1,0 +1,12 @@
+/target
+/data
+.env
+.env.*
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+proxy.key
+secrets.key
+*.pem
+*.key
