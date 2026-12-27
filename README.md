@@ -1,10 +1,12 @@
 # Media-Svc
 
-Media-Svc is a small website that runs on a computer in your home. Open it in a browser on a phone, TV, laptop, or another computer. From there you can browse your anime list, play episodes, and keep watch progress in sync with AniList.
+Media-Svc is a private anime hub for your home. Open it from a phone, TV, laptop, or another computer, browse your list, start an episode, and keep watch progress in sync with AniList.
 
 One program is enough. You do not need a separate database or a second website.
 
 ## What you can do
+
+Media-Svc talks to your AniList profile.
 
 - See your AniList library: Watching, Planning, and Completed
 - Find new titles in Discover, with search, Trending, Popular, Top Rated, and filters
@@ -18,14 +20,25 @@ One program is enough. You do not need a separate database or a second website.
 - Open Media-Svc from other devices at home, and from away with Tailscale
 - Check for a newer Media-Svc build from the app itself
 
+## Why Media-Svc?
+
+- All your anime in one place
+- No need to visit sketchy websites
+- Lightweight, runs on micro computers such as a Raspberry Pi, Orange Pi, or mini-PC
+- Serves any device with a browser on your local network
+- Works over Tailscale
+- Can send the video through Tailscale if video sites are blocked on your current network
+
 ## What you need
 
 - A computer, mini-PC, or Raspberry Pi that can stay on
 - A web browser
-- Your own AniList account
-- Your own AniList app key
+- Your own [AniList account](https://anilist.co/login)
+- Your own [AniList app key](https://anilist.co/settings/developer)
 
 Each tester needs their own AniList app key. Do not share someone else's Client ID or Client Secret. Setup shows you where to create the key. AniList shows the secret only once, so copy it then.
+
+Simply download the package for your platform and set it up, follow the wizard and you will be up and running in minutes.
 
 If someone already gave you the finished program, you can skip the build steps later in this page.
 
@@ -37,9 +50,21 @@ Open the [latest Media-Svc release](https://github.com/alexanderjackalmgren/Medi
 - A regular Linux PC: `media-svc-linux-amd64.zip`
 - A 64-bit Raspberry Pi or Orange Pi: `media-svc-linux-arm64.zip`
 
-Unzip it into its own folder. Keep `config.toml` in the same folder as the program. That file tells Media-Svc where to find video. It does not contain your AniList key.
+Unzip it into its own folder. Keep `config.toml` in the same folder as the program.
 
 On Windows, open the folder and start `media-svc.exe`. Leave that window open while people are watching.
+
+If you want Media-Svc to keep running on Windows without leaving that window open, use Docker Desktop:
+
+1. Install [Docker Desktop](https://www.docker.com/products/docker-desktop/).
+2. Download or clone this project, so the Docker files are on the computer.
+3. Open a terminal in the project folder and run:
+
+```powershell
+docker compose -f deploy/docker-compose.yml up --build -d
+```
+
+Docker then starts Media-Svc in the background, and starts it again when the computer starts, as long as Docker Desktop is set to start with Windows.
 
 On Linux, open a terminal in the unzipped folder and run:
 
@@ -54,7 +79,17 @@ Then open `http://127.0.0.1:8080` in a browser on the same machine.
 
 Windows may say that it protected your PC, because this test build is not signed. Choose **More info**, then **Run anyway**. Only do that for a Media-Svc file you downloaded from the release page above.
 
+![Windows SmartScreen warning](docs/screenshots/00-smartscreen.png)
+
 ## First-time setup
+
+If the machine has no screen, or Media-Svc is running in Docker, find that machine's IP address first, then open setup from a phone or another computer.
+
+On Windows, open a terminal and run `ipconfig`. Use the IPv4 address, for example `192.168.1.20`.
+
+On Linux or a Raspberry Pi, run `hostname -I` and use the first address.
+
+Then open `http://THAT-IP:8080` in a browser, for example `http://192.168.1.20:8080`.
 
 The first visit opens a welcome page. Press **Let's get started**.
 
