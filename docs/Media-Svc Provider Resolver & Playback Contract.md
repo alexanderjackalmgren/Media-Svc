@@ -24,14 +24,15 @@ When the client calls `GET /api/play?anilist_id={id}&ep={ep}&lang={sub|dub}`, re
 
 ```json
 {
-  "mode": "embed",
-  "url": "[https://provider.example/stream/mal/21/5/sub](https://provider.example/stream/mal/21/5/sub)",
+  "mode": "hls",
+  "url": "/api/stream/manifest?anilist_id=21&ep=5&lang=sub&provider=primary",
   "provider": "primary",
-  "allowed_origin": "[https://provider.example](https://provider.example)",
+  "allowed_origin": null,
   "expires_in_secs": null
 }
+```
 
-mode: "embed" (render in an <iframe>) or "hls" (route through /api/stream/manifest + header-injected proxy). Play through Media-Svc is the default, so a resolved player page is returned as `hls` through that proxy.
+mode: `"hls"` (route through `/api/stream/manifest` and the header-injected proxy) or `"embed"` (render in an `<iframe>`). Play through Media-Svc is the default, so a resolved player page is returned as `hls` through that proxy. Turning that setting off returns the player page as `embed`.
 
 allowed_origin: Used by the frontend to validate window.addEventListener("message", ...) origin checks before accepting playback telemetry.
 

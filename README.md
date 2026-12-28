@@ -24,14 +24,14 @@ Media-Svc talks to your AniList profile.
 
 - All your anime in one place
 - No need to visit sketchy websites
-- Lightweight, runs on micro computers such as a Raspberry Pi, Orange Pi, or mini-PC
+- Lightweight, runs on a Raspberry Pi 4 or Pi 5, a 4 GB Orange Pi, or a mini-PC
 - Serves any device with a browser on your local network
 - Works over Tailscale
 - Plays the episode through Media-Svc, including over Tailscale
 
 ## What you need
 
-- A computer, mini-PC, or Raspberry Pi that can stay on
+- A computer, mini-PC, Raspberry Pi 4 or Pi 5, or a 4 GB Orange Pi that can stay on
 - A web browser
 - Your own [AniList account](https://anilist.co/login)
 - Your own [AniList app key](https://anilist.co/settings/developer)
@@ -250,13 +250,11 @@ These are practical estimates, not lab measurements.
 | Orange Pi Zero 3 with 4 GB | The same use, if a Pi is hard to find |
 | A used mini-PC, old laptop, or desktop | You want an easy always-on machine with extra room |
 
-Leave about 1 GB of free memory and a little free disk space. While idle, Media-Svc uses roughly 5 to 20 MB of memory. It stores your list, settings, and keys. It does not keep copies of the video files.
+Leave about 1 GB of free memory and a little free disk space. While idle, Media-Svc uses roughly 5 to 20 MB of memory. It stores your list, settings, and keys. It does not keep copies of the video files. The default playback mode sends the video through that home machine, so choose one of the machines above.
 
 Use a 64-bit Linux system. A network cable is the steadier choice when more than one person watches at once.
 
 Tiny camera boards with 64 MB of memory, such as the Luckfox Pico Mini and Pico Plus, are too small for Media-Svc.
-
-**Play through Media-Svc** is the default. The home machine carries the video to the device you are watching on. A Pi 4 or Pi 5, a 4 GB Orange Pi, a mini-PC, a laptop, or a desktop is the right fit for that.
 
 ## Files to keep
 
