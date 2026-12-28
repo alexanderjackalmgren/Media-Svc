@@ -27,7 +27,7 @@ Media-Svc talks to your AniList profile.
 - Lightweight, runs on micro computers such as a Raspberry Pi, Orange Pi, or mini-PC
 - Serves any device with a browser on your local network
 - Works over Tailscale
-- Can send the video through Tailscale if video sites are blocked on your current network
+- Plays the episode through Media-Svc, including over Tailscale
 
 ## What you need
 
@@ -238,7 +238,7 @@ Watching from away needs Tailscale. It lets a phone or laptop reach your home Me
 2. Install Tailscale on the phone or laptop you will watch from, and sign in to the same Tailscale account.
 3. Open the Tailscale address of the home machine, usually something like `http://100.x.x.x:8080`.
 
-With normal watching, the video still loads from the video site on the device in your hand. If that network blocks video sites, turn on **Play through Media-Svc** in Settings. The home machine then fetches the video and sends it to you. At home, this also works on the same Wi-Fi. Away from home, Tailscale still has to be on, because the phone or laptop must reach the home machine first.
+By default, **Play through Media-Svc** is on. The home machine fetches the episode and sends it to the phone, TV, or computer you are watching on. At home, this works on the same Wi-Fi. Away from home, Tailscale still has to be on, because the phone or laptop must reach the home machine first. You can turn **Play through Media-Svc** off in Settings if you want the device to load the video itself.
 
 ## Which machine should run it?
 
@@ -246,22 +246,17 @@ These are practical estimates, not lab measurements.
 
 | Machine | A good fit when |
 | --- | --- |
-| Raspberry Pi Zero 2 W or Pi 3 | One or two people watch in the normal way, and the Wi-Fi signal is solid |
-| Orange Pi Zero 2W with 1.5 GB or more | The same light home use, over Wi-Fi |
-| Orange Pi Zero 3 with 1.5 GB or more | Light home use, with Wi-Fi and a network cable port |
-| Raspberry Pi 4 or Pi 5 | Several people watch at once, or **Play through Media-Svc** is on |
-| Orange Pi Zero 3 with 4 GB | The same heavier use, if a Pi is hard to find |
+| Raspberry Pi 4 or Pi 5 | Several people watch at once |
+| Orange Pi Zero 3 with 4 GB | The same use, if a Pi is hard to find |
 | A used mini-PC, old laptop, or desktop | You want an easy always-on machine with extra room |
 
 Leave about 1 GB of free memory and a little free disk space. While idle, Media-Svc uses roughly 5 to 20 MB of memory. It stores your list, settings, and keys. It does not keep copies of the video files.
 
-A Pi Zero 2 W has less memory and uses 2.4 GHz Wi-Fi only. That is enough for one or two people if the Media-Svc pages load cleanly. Put it where the Wi-Fi signal is good. Use a 64-bit Linux system.
+Use a 64-bit Linux system. A network cable is the steadier choice when more than one person watches at once.
 
 Tiny camera boards with 64 MB of memory, such as the Luckfox Pico Mini and Pico Plus, are too small for Media-Svc.
 
-**Normal watching** is the default. Your phone, TV, or computer loads the video from the video site, so the home machine stays lightly loaded. This is the right default for a small Pi.
-
-**Play through Media-Svc** makes the home machine carry the video. A Pi 4 or Pi 5, ideally plugged in with a network cable, is the better choice for that, especially if more than one person watches at once.
+**Play through Media-Svc** is the default. The home machine carries the video to the device you are watching on. A Pi 4 or Pi 5, a 4 GB Orange Pi, a mini-PC, a laptop, or a desktop is the right fit for that.
 
 ## Files to keep
 

@@ -118,10 +118,9 @@ fn skip_range(value: Option<&Value>) -> Option<SkipRange> {
     let value = value?;
     let (start, end) = if let Some(object) = value.as_object() {
         (json_secs(object.get("start")?)?, json_secs(object.get("end")?)?)
-    } else if let Some(items) = value.as_array() {
-        (json_secs(items.first()?)?, json_secs(items.get(1)?)?)
     } else {
-        return None;
+        let items = value.as_array()?;
+        (json_secs(items.first()?)?, json_secs(items.get(1)?)?)
     };
     (start.is_finite() && end.is_finite() && start >= 0.0 && end > start).then_some(SkipRange { start, end })
 }

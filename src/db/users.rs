@@ -78,7 +78,7 @@ pub fn password_hash(c: &Connection, id: i64) -> Result<Option<String>> {
 
 pub fn create(c: &Connection, username: &str, password_hash: &str, avatar: Option<&str>) -> Result<LocalUser> {
     c.execute(
-        "INSERT INTO local_users (username, password_hash, avatar, pin_set) VALUES (?1, ?2, ?3, ?4)",
+        "INSERT INTO local_users (username, password_hash, avatar, pin_set, tunnel_playback) VALUES (?1, ?2, ?3, ?4, 1)",
         params![username, password_hash, avatar, !password_hash.is_empty() as i64],
     )?;
     get(c, c.last_insert_rowid())?.ok_or(rusqlite::Error::QueryReturnedNoRows)
@@ -273,7 +273,7 @@ mod tests {
         let user = create(&c, "Jack", "hash", Some("preset:teal")).unwrap();
         assert_eq!(user.audio_lang, "sub");
         assert!(user.hide_adult);
-        assert!(!user.tunnel_playback);
+        assert!(user.tunnel_playback);
         assert!(user.pin_set);
         crate::db::tokens::save(
             &c,
