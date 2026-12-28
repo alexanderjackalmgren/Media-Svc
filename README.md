@@ -54,17 +54,7 @@ Unzip it into its own folder. Keep `config.toml` in the same folder as the progr
 
 On Windows, open the folder and start `media-svc.exe`. Leave that window open while people are watching.
 
-If you want Media-Svc to keep running on Windows without leaving that window open, use Docker Desktop:
-
-1. Install [Docker Desktop](https://www.docker.com/products/docker-desktop/).
-2. Download or clone this project, so the Docker files are on the computer.
-3. Open a terminal in the project folder and run:
-
-```powershell
-docker compose -f deploy/docker-compose.yml up --build -d
-```
-
-Docker then starts Media-Svc in the background, and starts it again when the computer starts, as long as Docker Desktop is set to start with Windows.
+To keep Media-Svc running in the background, use Docker. The steps are in **Run Media-Svc with Docker** below. The release zip is only for the normal install.
 
 On Linux, open a terminal in the unzipped folder and run:
 
@@ -86,11 +76,11 @@ Media-Svc starts on port 8080. If another program on that computer is already us
 2. Open `config.toml` in the same folder as the program.
 3. Under `[server]`, change the port in `bind_addr`. For example, use `0.0.0.0:8090` instead of `0.0.0.0:8080`.
 4. Save the file.
-5. If this install uses Docker, also change `deploy/docker-compose.yml` from `"8080:8080"` to the same new port on both sides, for example `"8090:8090"`.
+5. If this install uses Docker, also change `deploy/docker-compose.yml` from `"8080:8080"` to the same new port on both sides, for example `"8090:8090"`. For Docker, `config.toml` is the file in the project folder.
 6. Start Media-Svc again.
    - Windows: start `media-svc.exe` again and leave that window open.
    - Linux: run `./media-svc` again.
-   - Docker: run `docker compose -f deploy/docker-compose.yml up -d`.
+   - Docker: in the project folder, run `docker compose -f deploy/docker-compose.yml up -d`.
 7. Open Media-Svc on the new port, for example `http://127.0.0.1:8090`.
 
 The **Restart Media-Svc** button in setup or Settings only works while the page is open. If 8080 is busy and the page will not open, stop and start the program yourself after saving `config.toml`.
@@ -102,6 +92,45 @@ If AniList was already connected, open the AniList developer app and change the 
 Windows may say that it protected your PC, because this test build is not signed. Choose **More info**, then **Run anyway**. Only do that for a Media-Svc file you downloaded from the release page above.
 
 ![Windows SmartScreen warning](docs/screenshots/00-smartscreen.png)
+
+## Run Media-Svc with Docker
+
+Docker keeps Media-Svc running in the background. Use this if you do not want to leave a Media-Svc window open. The release zip is not enough for Docker. Docker builds Media-Svc from the project files.
+
+1. Install Docker.
+   - Windows: install [Docker Desktop](https://www.docker.com/products/docker-desktop/). If the installer asks to use WSL 2, accept that.
+   - Linux or a Raspberry Pi: install Docker from the [Docker Engine install guide](https://docs.docker.com/engine/install/) for that system. Use a 64-bit system.
+2. Start Docker and wait until it is ready. On Windows, open Docker Desktop and wait until it says Docker Desktop is running.
+3. Download the project files. Open [Media-Svc on GitHub](https://github.com/alexanderjackalmgren/Media-Svc), click the green **Code** button, then click **Download ZIP**.
+4. Unzip that file. Open the unzipped folder. Use the folder that contains `config.toml` and a `deploy` folder. A GitHub download often names that folder `Media-Svc-main`. You can rename it to `Media-Svc`, and keep using that same folder later.
+5. Open a terminal in that folder.
+   - Windows: open the folder in File Explorer, click the address bar, type `powershell`, and press Enter.
+   - Linux: open the folder, right-click, and choose the terminal option. If there is no terminal option, open a terminal and run `cd` followed by the folder path.
+6. Run this command:
+
+```bash
+docker compose -f deploy/docker-compose.yml up --build -d
+```
+
+The first build downloads what Docker needs and compiles Media-Svc. Leave the terminal open until the command finishes. The first build can take several minutes, and the computer needs internet for it.
+
+7. When the command finishes, open `http://127.0.0.1:8080` in a browser on the same machine. Then follow **First-time setup**.
+
+Media-Svc keeps running after you close the terminal. Docker starts it again when Docker starts. On Windows, open Docker Desktop settings and turn on the option that starts Docker Desktop when you sign in.
+
+To stop Media-Svc later, open a terminal in the same project folder and run:
+
+```bash
+docker compose -f deploy/docker-compose.yml stop
+```
+
+To start it again, run:
+
+```bash
+docker compose -f deploy/docker-compose.yml up -d
+```
+
+If the command says it cannot connect to Docker, start Docker and wait until it is ready, then run the command again.
 
 ## First-time setup
 
@@ -172,13 +201,22 @@ Keep the existing folder. It already has the program, `config.toml`, and the `da
 
 Leave the existing `config.toml` and `data` folder in place. A normal update replaces only the program.
 
-A Docker install uses the same **Update now** button. Media-Svc saves the new program in the Docker data volume and restarts. The saved list and `config.toml` stay. The first Docker build that includes this update support still needs:
+A Docker install uses the same **Update now** button. Media-Svc saves the new program in Docker and restarts. The saved list and `config.toml` stay.
+
+A Docker install that was built before this update support needs one rebuild first:
+
+1. Download the newer project ZIP from [Media-Svc on GitHub](https://github.com/alexanderjackalmgren/Media-Svc), using **Code**, then **Download ZIP**.
+2. Keep the existing project folder, and keep its `config.toml`.
+3. Copy the newer project files into that same folder. Leave `config.toml` as it is if you changed the port.
+4. Open a terminal in that folder and run:
 
 ```bash
 docker compose -f deploy/docker-compose.yml up --build -d
 ```
 
-After that, later builds can be installed from the page.
+5. Open Media-Svc at the same address.
+
+After that rebuild, later builds can be installed from the page. Keep using the same project folder, so Docker keeps the saved library.
 
 ## Watch from other devices at home
 
@@ -253,7 +291,7 @@ cargo build --release
 
 The program looks for `config.toml` in the folder you start it from. Leave the AniList ID and secret empty there. Setup saves those for you.
 
-The same Docker command above also works on Linux. On Linux you can also install Media-Svc as a background service that starts with the computer:
+Docker setup is in **Run Media-Svc with Docker**. On Linux you can also install Media-Svc as a background service that starts with the computer:
 
 ```bash
 sudo useradd --system --home /var/lib/media-svc --shell /usr/sbin/nologin media-svc
