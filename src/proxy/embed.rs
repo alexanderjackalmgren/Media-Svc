@@ -10,6 +10,7 @@ use aes::Aes256;
 use base64::Engine;
 use cbc::cipher::{block_padding::Pkcs7, BlockDecryptMut, KeyIvInit};
 use reqwest::{header, Client, Url};
+use serde::Serialize;
 use serde_json::Value;
 
 use crate::{config::Config, resolver::Lang};
@@ -28,6 +29,28 @@ const IV_MARKERS: &[&str] = &["SOURCE_ENC_IV", "sourceEncIv", "source_enc_iv"];
 
 type Aes256CbcDec = cbc::Decryptor<Aes256>;
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CaptionTrack {
+    pub label: String,
+    pub lang: String,
+    pub default: bool,
+    pub url: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct SkipRange {
+    pub start: f64,
+    pub end: f64,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct EmbedPlayback {
+    pub url: String,
+    pub tracks: Vec<CaptionTrack>,
+    pub intro: Option<SkipRange>,
+    pub outro: Option<SkipRange>,
+}
+
 pub async fn resolve_embed(
     http: &Client,
     config: &Config,
@@ -35,6 +58,16 @@ pub async fn resolve_embed(
     embed_url: &str,
     lang: Lang,
 ) -> Result<String, ProxyError> {
+    Ok(resolve_embed_playback(http, config, provider, embed_url, lang).await?.url)
+}
+
+pub async fn resolve_embed_playback(
+    http: &Client,
+    config: &Config,
+    provider: &str,
+    embed_url: &str,
+    lang: Lang,
+) -> Result<EmbedPlayback, ProxyError> {
     let mut page = Url::parse(embed_url)
         .map_err(|_| ProxyError::NotPlayable("The embed source is not a valid URL.".into()))?;
     if !matches!(page.scheme(), "http" | "https") {
@@ -50,7 +83,12 @@ pub async fn resolve_embed(
         }
     }
     if let Some(direct) = first_playlist_url(&html, &page) {
-        return finish_url(config, provider, with_audio_type(direct, lang));
+        return Ok(EmbedPlayback {
+            url: finish_url(config, provider, with_audio_type(direct, lang))?,
+            tracks: Vec::new(),
+            intro: None,
+            outro: None,
+        });
     }
     let episode_id = player_id(&html).ok_or_else(|| {
         ProxyError::NotPlayable("Media-Svc could not find a playable stream in this embed player.".into())
@@ -68,7 +106,32 @@ pub async fn resolve_embed(
     if !matches!(resolved.scheme(), "http" | "https") {
         return Err(ProxyError::NotPlayable("The embed stream must be an http(s) URL.".into()));
     }
-    finish_url(config, provider, with_audio_type(resolved.to_string(), lang))
+    Ok(EmbedPlayback {
+        url: finish_url(config, provider, with_audio_type(resolved.to_string(), lang))?,
+        tracks: caption_tracks(config, provider, &page, &payload, &sources),
+        intro: skip_range(payload.get("intro")).or_else(|| skip_range(sources.get("intro"))),
+        outro: skip_range(payload.get("outro")).or_else(|| skip_range(sources.get("outro"))),
+    })
+}
+
+fn skip_range(value: Option<&Value>) -> Option<SkipRange> {
+    let value = value?;
+    let (start, end) = if let Some(object) = value.as_object() {
+        (json_secs(object.get("start")?)?, json_secs(object.get("end")?)?)
+    } else if let Some(items) = value.as_array() {
+        (json_secs(items.first()?)?, json_secs(items.get(1)?)?)
+    } else {
+        return None;
+    };
+    (start.is_finite() && end.is_finite() && start >= 0.0 && end > start).then_some(SkipRange { start, end })
+}
+
+fn json_secs(value: &Value) -> Option<f64> {
+    value
+        .as_f64()
+        .or_else(|| value.as_i64().map(|n| n as f64))
+        .or_else(|| value.as_u64().map(|n| n as f64))
+        .or_else(|| value.as_str()?.parse().ok())
 }
 
 fn finish_url(config: &Config, provider: &str, url: String) -> Result<String, ProxyError> {
@@ -466,6 +529,91 @@ fn decode_b64(value: &str) -> Result<Vec<u8>, ()> {
     base64::engine::general_purpose::STANDARD.decode(normalized).map_err(|_| ())
 }
 
+fn caption_tracks(
+    config: &Config,
+    provider: &str,
+    page: &Url,
+    payload: &Value,
+    sources: &Value,
+) -> Vec<CaptionTrack> {
+    let mut tracks = Vec::new();
+    collect_caption_tracks(config, provider, page, payload.get("tracks"), &mut tracks);
+    collect_caption_tracks(config, provider, page, sources.get("tracks"), &mut tracks);
+    tracks
+}
+
+fn collect_caption_tracks(
+    config: &Config,
+    provider: &str,
+    page: &Url,
+    tracks: Option<&Value>,
+    out: &mut Vec<CaptionTrack>,
+) {
+    let Some(Value::Array(items)) = tracks else { return };
+    for item in items {
+        let Some(kind) = item.get("kind").and_then(Value::as_str) else { continue };
+        let kind = kind.to_ascii_lowercase();
+        if kind != "captions" && kind != "subtitles" {
+            continue;
+        }
+        let Some(file) = item
+            .get("file")
+            .or_else(|| item.get("url"))
+            .and_then(Value::as_str)
+            .filter(|file| !file.is_empty())
+        else {
+            continue;
+        };
+        let Ok(resolved) = page.join(file) else { continue };
+        if !matches!(resolved.scheme(), "http" | "https") {
+            continue;
+        }
+        let Ok(url) = finish_url(config, provider, resolved.to_string()) else { continue };
+        if out.iter().any(|track| track.url == url) {
+            continue;
+        }
+        let label = item
+            .get("label")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|label| !label.is_empty())
+            .unwrap_or("Subtitles")
+            .to_owned();
+        out.push(CaptionTrack {
+            lang: caption_lang(&label),
+            label,
+            default: item.get("default").and_then(Value::as_bool).unwrap_or(false),
+            url,
+        });
+    }
+}
+
+fn caption_lang(label: &str) -> String {
+    let lower = label.to_ascii_lowercase();
+    let code = if lower.starts_with("english") {
+        "en"
+    } else if lower.starts_with("arabic") {
+        "ar"
+    } else if lower.starts_with("french") {
+        "fr"
+    } else if lower.starts_with("german") {
+        "de"
+    } else if lower.starts_with("italian") {
+        "it"
+    } else if lower.starts_with("portuguese") {
+        "pt"
+    } else if lower.starts_with("russian") {
+        "ru"
+    } else if lower.starts_with("spanish") {
+        "es"
+    } else if lower.starts_with("japanese") {
+        "ja"
+    } else {
+        "und"
+    };
+    code.to_owned()
+}
+
 fn source_file(sources: &Value) -> Option<String> {
     let mut found = Vec::new();
     collect_source_files(sources, &mut found);
@@ -589,6 +737,37 @@ mod tests {
         let mut paths = Vec::new();
         collect_source_paths("fetch('/stream/getSourcesAlt?id=1')", &mut paths);
         assert_eq!(paths, vec!["stream/getSourcesAlt"]);
+    }
+
+    #[test]
+    fn keeps_caption_tracks_and_skips_thumbnails() {
+        let config = Config::parse("[providers.primary]\nbase_url = 'https://provider.example'", |_| None).unwrap();
+        let page = Url::parse("https://provider.example/stream/mal/1/1/sub").unwrap();
+        let payload = serde_json::json!({
+            "tracks": [
+                {"file": "https://subs.example/en.vtt", "kind": "captions", "label": "English", "default": true},
+                {"file": "https://subs.example/thumbs.vtt", "kind": "thumbnails"},
+                {"file": "/subs/fr.vtt", "kind": "subtitles", "label": "French"}
+            ]
+        });
+        let tracks = caption_tracks(&config, "primary", &page, &payload, &serde_json::json!({}));
+        assert_eq!(tracks.len(), 2);
+        assert_eq!(tracks[0].label, "English");
+        assert_eq!(tracks[0].lang, "en");
+        assert!(tracks[0].default);
+        assert_eq!(tracks[1].url, "https://provider.example/subs/fr.vtt");
+        assert_eq!(tracks[1].lang, "fr");
+    }
+
+    #[test]
+    fn reads_intro_and_outro_ranges() {
+        let object = serde_json::json!({"start": 0, "end": 90});
+        assert_eq!(skip_range(Some(&object)), Some(SkipRange { start: 0.0, end: 90.0 }));
+        let pair = serde_json::json!([1280, 1369]);
+        assert_eq!(skip_range(Some(&pair)), Some(SkipRange { start: 1280.0, end: 1369.0 }));
+        let empty = serde_json::json!({"start": 10, "end": 10});
+        assert_eq!(skip_range(Some(&empty)), None);
+        assert_eq!(skip_range(None), None);
     }
 
     #[test]

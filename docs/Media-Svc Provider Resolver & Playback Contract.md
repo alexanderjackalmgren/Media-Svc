@@ -31,7 +31,7 @@ When the client calls `GET /api/play?anilist_id={id}&ep={ep}&lang={sub|dub}`, re
   "expires_in_secs": null
 }
 
-mode: "embed" (render in sandboxed <iframe>) or "hls" (route through /api/stream/manifest + header-injected proxy).
+mode: "embed" (render in an <iframe>) or "hls" (route through /api/stream/manifest + header-injected proxy).
 
 allowed_origin: Used by the frontend to validate window.addEventListener("message", ...) origin checks before accepting playback telemetry.
 

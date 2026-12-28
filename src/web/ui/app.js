@@ -1,4 +1,7 @@
+import { bindPlayer, preparePlayer, resetPlayer } from "./player.js";
+
 const $ = (id) => document.getElementById(id);
+bindPlayer();
 
 const STATUSES = {
   CURRENT: "Watching",
@@ -784,7 +787,9 @@ function cleanupPlayback() {
   video.onpause = null;
   video.onended = null;
   video.removeAttribute("src");
+  for (const track of [...video.querySelectorAll("track")]) track.remove();
   video.load();
+  resetPlayer();
   $("embed").removeAttribute("src");
   $("embed").hidden = true;
   $("video").hidden = true;
@@ -915,6 +920,7 @@ function embedOriginAllowed(origin, play) {
 
 function startEmbed(play) {
   $("video").hidden = true;
+  $("stage").hidden = true;
   $("player-diag-wrap").hidden = true;
   const frame = $("embed");
   frame.hidden = false;
@@ -959,6 +965,7 @@ async function startHls(entry, play, query) {
     }
     const manifest = play.url;
     const video = $("video");
+    preparePlayer(play);
     video.onerror = () => {
       $("player-error").textContent = "Playback failed. See proxy diagnostics.";
       $("player-diag-wrap").open = true;

@@ -179,6 +179,12 @@ async fn relay_response(app: &AppState, provider: &str, url: &reqwest::Url, head
             let mut response = Response::new(body);
             *response.status_mut() = status;
             *response.headers_mut() = headers;
+            if is_caption_file(url) {
+                response.headers_mut().insert(
+                    header::CONTENT_TYPE,
+                    HeaderValue::from_static("text/vtt; charset=utf-8"),
+                );
+            }
             Ok(response)
         }
     }
@@ -186,6 +192,10 @@ async fn relay_response(app: &AppState, provider: &str, url: &reqwest::Url, head
 
 fn header_str(headers: &HeaderMap, name: header::HeaderName) -> Option<&str> {
     headers.get(name).and_then(|v| v.to_str().ok())
+}
+
+fn is_caption_file(url: &reqwest::Url) -> bool {
+    url.path().to_ascii_lowercase().ends_with(".vtt")
 }
 
 impl From<ProxyError> for ApiError {

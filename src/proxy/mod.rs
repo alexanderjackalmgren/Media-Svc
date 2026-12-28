@@ -21,7 +21,7 @@ use reqwest::{redirect::Policy, Client, Url};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use crate::config::{Config, ProviderRule, DIRECT_PROVIDER};
-pub use embed::resolve_embed;
+pub use embed::{resolve_embed, resolve_embed_playback, EmbedPlayback, SkipRange};
 pub use hls::{looks_like_playlist, rewrite_playlist};
 pub use token::{Ticket, Tokens};
 
@@ -105,6 +105,16 @@ impl Proxy {
         lang: crate::resolver::Lang,
     ) -> Result<String, ProxyError> {
         resolve_embed(&self.http, config, provider, embed_url, lang).await
+    }
+
+    pub async fn resolve_embed_playback(
+        &self,
+        config: &Config,
+        provider: &str,
+        embed_url: &str,
+        lang: crate::resolver::Lang,
+    ) -> Result<EmbedPlayback, ProxyError> {
+        resolve_embed_playback(&self.http, config, provider, embed_url, lang).await
     }
 
     /// Fetches `url` with the provider's headers. Playlists are buffered; media is streamed.

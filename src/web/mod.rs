@@ -97,6 +97,7 @@ pub fn router(state: AppState) -> Router {
         .route("/", get(|| asset("text/html; charset=utf-8", include_str!("ui/index.html"))))
         .route("/series/{anilist_id}", get(|| asset("text/html; charset=utf-8", include_str!("ui/index.html"))))
         .route("/app.js", get(|| asset("text/javascript; charset=utf-8", include_str!("ui/app.js"))))
+        .route("/player.js", get(|| asset("text/javascript; charset=utf-8", include_str!("ui/player.js"))))
         .route("/hls.js", get(|| asset("text/javascript; charset=utf-8", include_str!("ui/hls.light.min.js"))))
         .route("/qrcode.js", get(|| asset("text/javascript; charset=utf-8", include_str!("ui/qrcode.js"))))
         .route("/style.css", get(|| asset("text/css; charset=utf-8", include_str!("ui/style.css"))))

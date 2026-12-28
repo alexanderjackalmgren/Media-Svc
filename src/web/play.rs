@@ -25,6 +25,20 @@ pub struct PlayResponse {
     provider: String,
     allowed_origin: Option<String>,
     expires_in_secs: Option<u64>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    tracks: Vec<PlayTrack>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    intro: Option<crate::proxy::SkipRange>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    outro: Option<crate::proxy::SkipRange>,
+}
+
+#[derive(Serialize)]
+struct PlayTrack {
+    label: String,
+    lang: String,
+    default: bool,
+    url: String,
 }
 
 pub async fn play(
@@ -46,11 +60,30 @@ pub async fn play(
         .ok_or_else(source_not_found)?;
 
     let tunnel = tunnel_playback(&app, &headers).await?;
+    let mut tracks = Vec::new();
+    let mut intro = None;
+    let mut outro = None;
     let (mode, url, allowed_origin) = if tunnel && target.mode == PlayMode::Embed {
-        app.proxy
-            .resolve_embed(&app.config, &target.provider, &target.url, lang)
+        let playback = app
+            .proxy
+            .resolve_embed_playback(&app.config, &target.provider, &target.url, lang)
             .await
             .map_err(tunnel_error)?;
+        intro = playback.intro;
+        outro = playback.outro;
+        tracks = playback
+            .tracks
+            .into_iter()
+            .filter_map(|track| {
+                let parsed = reqwest::Url::parse(&track.url).ok()?;
+                Some(PlayTrack {
+                    label: track.label,
+                    lang: track.lang,
+                    default: track.default,
+                    url: app.proxy.issue_segment(&target.provider, &parsed),
+                })
+            })
+            .collect();
         (PlayMode::Hls, manifest_path(query.anilist_id, episode, lang, query.provider.as_deref(), &target.provider), None)
     } else {
         let url = match target.mode {
@@ -66,6 +99,9 @@ pub async fn play(
         provider: target.provider,
         allowed_origin,
         expires_in_secs: None,
+        tracks,
+        intro,
+        outro,
     }))
 }
 

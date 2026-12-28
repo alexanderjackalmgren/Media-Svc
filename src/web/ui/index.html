@@ -407,8 +407,70 @@
         </div>
       </div>
       <p id="player-sync" class="muted" hidden></p>
-      <video id="video" controls playsinline></video>
-      <iframe id="embed" title="Embedded player" hidden sandbox="allow-scripts allow-same-origin allow-presentation" referrerpolicy="origin"></iframe>
+      <div id="stage" class="stage" hidden>
+        <video id="video" playsinline></video>
+        <div id="caption-layer" class="caption-layer" aria-live="off"></div>
+        <button id="skip-intro" class="skip-btn" type="button" hidden>Skip Intro</button>
+        <button id="skip-outro" class="skip-btn" type="button" hidden>Skip Outro</button>
+        <div id="player-chrome" class="player-chrome">
+          <div id="seek" class="seek" role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
+            <div class="seek-track"></div>
+            <div id="seek-buffered" class="seek-buffered"></div>
+            <div id="seek-played" class="seek-played"></div>
+            <div id="seek-intro" class="seek-mark" hidden></div>
+            <div id="seek-outro" class="seek-mark" hidden></div>
+            <div id="seek-knob" class="seek-knob"></div>
+            <div id="seek-tip" class="seek-tip" hidden></div>
+          </div>
+          <div class="chrome-row">
+            <button id="player-play" class="chrome-btn" type="button" aria-label="Play"></button>
+            <div id="volume-wrap" class="volume-wrap">
+              <button id="player-mute" class="chrome-btn" type="button" aria-label="Mute"></button>
+              <div id="volume-pop" class="volume-pop">
+                <input id="player-volume" type="range" min="0" max="1" step="0.05" value="1" aria-label="Volume">
+              </div>
+            </div>
+            <span id="player-time" class="player-time">0:00 / 0:00</span>
+            <span class="chrome-spacer"></span>
+            <button id="player-back10" class="chrome-btn chrome-skip" type="button" aria-label="Back 10 seconds">−10</button>
+            <button id="player-fwd10" class="chrome-btn chrome-skip" type="button" aria-label="Forward 10 seconds">+10</button>
+            <button id="player-cc" class="chrome-btn" type="button" aria-label="Captions and settings" aria-expanded="false"></button>
+            <button id="player-settings" class="chrome-btn" type="button" aria-label="Settings" aria-expanded="false"></button>
+            <button id="player-pip" class="chrome-btn" type="button" aria-label="Picture in picture"></button>
+            <button id="player-full" class="chrome-btn" type="button" aria-label="Fullscreen"></button>
+          </div>
+        </div>
+        <div id="player-menu" class="player-menu" hidden>
+          <div class="menu-tabs">
+            <button type="button" class="menu-tab" data-menu="cc" aria-label="Captions"></button>
+            <button type="button" class="menu-tab" data-menu="speed" aria-label="Playback speed"></button>
+            <button type="button" class="menu-tab" data-menu="boost" aria-label="Volume boost"></button>
+            <button id="menu-close" type="button" class="menu-close" aria-label="Close">×</button>
+          </div>
+          <div id="menu-cc" class="menu-pane">
+            <div class="menu-head"><span></span><button id="open-sub-settings" type="button">Settings</button></div>
+            <div id="caption-choices" class="menu-list"></div>
+          </div>
+          <div id="menu-speed" class="menu-pane" hidden>
+            <div id="speed-choices" class="menu-list"></div>
+          </div>
+          <div id="menu-boost" class="menu-pane" hidden>
+            <div class="boost-head"><span>Volume Boost</span><strong id="boost-label">Off</strong></div>
+            <input id="boost-range" type="range" min="0" max="300" step="10" value="0" aria-label="Volume boost">
+            <div class="boost-scale"><span>Off</span><span>+150%</span><span>+300%</span></div>
+          </div>
+          <div id="menu-subs" class="menu-pane" hidden>
+            <div class="menu-head">
+              <button id="sub-settings-back" type="button" aria-label="Back">‹</button>
+              <span>Subtitle Settings</span>
+              <button id="sub-settings-close" type="button" aria-label="Close">×</button>
+            </div>
+            <div id="sub-settings-list" class="menu-list"></div>
+            <div id="sub-choice-list" class="menu-list" hidden></div>
+          </div>
+        </div>
+      </div>
+      <iframe id="embed" title="Embedded player" hidden allowfullscreen referrerpolicy="origin"></iframe>
       <form id="override-form" class="panel" hidden>
         <h3>Add a source</h3>
         <p class="muted">No playable source is configured for this episode. Link a catalog series or paste a URL.</p>
