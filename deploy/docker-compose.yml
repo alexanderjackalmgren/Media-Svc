@@ -3,6 +3,8 @@ services:
     build:
       context: ..
       dockerfile: deploy/Dockerfile
+      args:
+        MEDIA_SVC_GIT_SHA: ${MEDIA_SVC_GIT_SHA:-unknown}
     ports:
       - "8080:8080"
     volumes:

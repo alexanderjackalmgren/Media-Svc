@@ -51,6 +51,63 @@ pub fn running_in_docker() -> bool {
     Path::new("/.dockerenv").exists()
 }
 
+const DOCKER_IMAGE_BIN: &str = "/usr/local/bin/media-svc";
+
+pub fn docker_data_dir() -> PathBuf {
+    std::env::var_os("MEDIA_SVC_DATA_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/data"))
+}
+
+/// Starts the saved Docker update when it still matches this image.
+pub fn exec_docker_overlay() {
+    if !running_in_docker() || std::env::var_os("MEDIA_SVC_SKIP_OVERLAY").is_some() {
+        return;
+    }
+    let overlay = docker_data_dir().join("media-svc");
+    let current = std::env::current_exe().ok();
+    if current.as_deref() == Some(overlay.as_path()) {
+        return;
+    }
+    let Some(overlay) = docker_overlay_to_run(&docker_data_dir(), Path::new(DOCKER_IMAGE_BIN)) else {
+        return;
+    };
+    if current.as_deref() != Some(overlay.as_path()) {
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            let error = std::process::Command::new(&overlay).args(std::env::args().skip(1)).exec();
+            eprintln!("media-svc: saved Docker update could not start: {error}");
+        }
+    }
+}
+
+fn docker_overlay_to_run(data_dir: &Path, image_bin: &Path) -> Option<PathBuf> {
+    let overlay = data_dir.join("media-svc");
+    let base = std::fs::read_to_string(data_dir.join("media-svc.base")).ok()?;
+    if !overlay.is_file() || !overlay_matches_image(image_bin, base.trim()) {
+        return None;
+    }
+    overlay_starts(&overlay).then_some(overlay)
+}
+
+fn overlay_matches_image(image_bin: &Path, base_hash: &str) -> bool {
+    file_sha256(image_bin).is_ok_and(|hash| hash.eq_ignore_ascii_case(base_hash))
+}
+
+fn overlay_starts(path: &Path) -> bool {
+    std::process::Command::new(path)
+        .arg("--commit")
+        .env("MEDIA_SVC_SKIP_OVERLAY", "1")
+        .output()
+        .is_ok_and(|output| output.status.success())
+}
+
+fn file_sha256(path: &Path) -> Result<String, String> {
+    let bytes = std::fs::read(path).map_err(|_| "Cannot read the Media-Svc program.".to_string())?;
+    Ok(hex_sha256(&bytes))
+}
+
 /// Starts a replacement process, unless Docker will restart the container after exit.
 pub fn schedule_restart() {
     tokio::spawn(async move {
@@ -149,6 +206,9 @@ pub async fn download_build(client: &reqwest::Client, build: &AvailableBuild) ->
 }
 
 pub fn stage_binary(bytes: &[u8]) -> Result<PathBuf, String> {
+    if running_in_docker() {
+        return stage_docker_binary(bytes, &docker_data_dir());
+    }
     let exe = std::env::current_exe().map_err(|_| "Cannot find the running Media-Svc program.".to_string())?;
     let staged = staged_path(&exe);
     std::fs::write(&staged, bytes).map_err(|_| "Cannot save the downloaded Media-Svc program.".to_string())?;
@@ -166,6 +226,9 @@ pub fn stage_binary(bytes: &[u8]) -> Result<PathBuf, String> {
 }
 
 pub fn apply_staged_update() -> Result<(), String> {
+    if running_in_docker() {
+        return apply_docker_update(&docker_data_dir(), Path::new(DOCKER_IMAGE_BIN));
+    }
     let exe = std::env::current_exe().map_err(|_| "Cannot find the running Media-Svc program.".to_string())?;
     let staged = staged_path(&exe);
     if !staged.exists() {
@@ -230,6 +293,56 @@ fn hex_sha256(bytes: &[u8]) -> String {
     Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
+fn stage_docker_binary(bytes: &[u8], data_dir: &Path) -> Result<PathBuf, String> {
+    std::fs::create_dir_all(data_dir).map_err(|_| "Cannot save the downloaded Media-Svc program.".to_string())?;
+    let staged = data_dir.join("media-svc.part");
+    std::fs::write(&staged, bytes).map_err(|_| "Cannot save the downloaded Media-Svc program.".to_string())?;
+    set_executable(&staged)?;
+    if !overlay_starts(&staged) {
+        let _ = std::fs::remove_file(&staged);
+        return Err("The downloaded Media-Svc program did not start.".into());
+    }
+    Ok(staged)
+}
+
+fn apply_docker_update(data_dir: &Path, image_bin: &Path) -> Result<(), String> {
+    let staged = data_dir.join("media-svc.part");
+    if !staged.exists() {
+        return Err("No downloaded Media-Svc update is ready.".into());
+    }
+    let overlay = data_dir.join("media-svc");
+    let backup = data_dir.join("media-svc.bak");
+    let _ = std::fs::remove_file(&backup);
+    if overlay.exists() {
+        std::fs::rename(&overlay, &backup).map_err(|_| "Cannot replace the saved Media-Svc program.".to_string())?;
+    }
+    if let Err(error) = std::fs::rename(&staged, &overlay) {
+        let _ = std::fs::rename(&backup, &overlay);
+        return Err(format!("Cannot install the downloaded Media-Svc program: {error}"));
+    }
+    let base = file_sha256(image_bin)?;
+    std::fs::write(data_dir.join("media-svc.base"), base)
+        .map_err(|_| "Cannot save the Docker update marker.".to_string())?;
+    let _ = std::fs::remove_file(&backup);
+    Ok(())
+}
+
+fn set_executable(path: &Path) -> Result<(), String> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut permissions = std::fs::metadata(path)
+            .map_err(|_| "Cannot save the downloaded Media-Svc program.".to_string())?
+            .permissions();
+        permissions.set_mode(0o755);
+        std::fs::set_permissions(path, permissions)
+            .map_err(|_| "Cannot save the downloaded Media-Svc program.".to_string())?;
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+    Ok(())
+}
+
 fn staged_path(exe: &Path) -> PathBuf {
     exe.with_extension(if cfg!(windows) { "exe.update" } else { "update" })
 }
@@ -287,5 +400,22 @@ mod tests {
             commit: "ffffffffffffffffffffffffffffffffffffffff".into(),
             ..build
         }));
+    }
+
+    #[test]
+    fn docker_overlay_runs_only_for_the_same_image() {
+        let dir = std::env::temp_dir().join(format!("media-svc-overlay-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let image = dir.join("image-bin");
+        std::fs::write(&image, b"image-binary").unwrap();
+        let hash = file_sha256(&image).unwrap();
+        std::fs::write(dir.join("media-svc"), b"overlay").unwrap();
+        std::fs::write(dir.join("media-svc.base"), &hash).unwrap();
+        assert!(overlay_matches_image(&image, &hash));
+        assert!(!overlay_matches_image(&image, "00"));
+        std::fs::write(&image, b"rebuilt-image").unwrap();
+        assert!(!overlay_matches_image(&image, &hash));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

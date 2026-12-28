@@ -1899,12 +1899,6 @@ async function loadUpdateStatus() {
 
 function renderUpdateStatus(info) {
   $("settings-update-current").textContent = `Current version ${info?.version || ""}.`;
-  if (info?.docker) {
-    $("settings-update-status").textContent = "This Media-Svc is running in Docker. Update the Docker image to get a newer build.";
-    $("settings-install-update").hidden = true;
-    showUpdateBanner(false);
-    return;
-  }
   $("settings-update-status").textContent = info?.message || "Check for a newer Media-Svc build.";
   $("settings-install-update").hidden = !info?.update_available;
   showUpdateBanner(!!info?.update_available);
@@ -1917,7 +1911,7 @@ function showUpdateBanner(visible) {
 async function checkForUpdateBanner() {
   try {
     const info = await api("/api/update/check", { method: "POST" });
-    showUpdateBanner(!!info?.update_available && !info?.docker);
+    showUpdateBanner(!!info?.update_available);
   } catch {
     showUpdateBanner(false);
   }

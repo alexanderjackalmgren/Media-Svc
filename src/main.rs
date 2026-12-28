@@ -25,6 +25,7 @@ Usage: media-svc [--config PATH] [--check-config] [--allow-lan-firewall]
   --check-config        Validate the configuration and exit
   --allow-lan-firewall  Allow other devices to reach Media-Svc, then exit
   --version        Print the version
+  --commit         Print the build commit
   --help           Print this help
 
 Log level is set with RUST_LOG (default: info).";
@@ -38,6 +39,7 @@ struct Args {
 
 #[tokio::main]
 async fn main() -> ExitCode {
+    update::exec_docker_overlay();
     let mut args = Args { config: None, check_only: false, allow_firewall: false, firewall_port: None };
     let mut argv = std::env::args().skip(1).peekable();
     while let Some(arg) = argv.next() {
@@ -55,6 +57,10 @@ async fn main() -> ExitCode {
             }
             "--version" => {
                 println!("media-svc {}", env!("CARGO_PKG_VERSION"));
+                return ExitCode::SUCCESS;
+            }
+            "--commit" => {
+                println!("{}", update::current_commit());
                 return ExitCode::SUCCESS;
             }
             "--help" | "-h" => {

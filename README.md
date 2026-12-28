@@ -48,6 +48,8 @@ Open the [latest Media-Svc release](https://github.com/alexanderjackalmgren/Medi
 
 The other files on that page are not needed for a normal install. The zip already contains the program and `config.toml`.
 
+If Media-Svc is already installed, leave that folder as it is. Use **If Media-Svc is already installed** below. A new zip is for a first install.
+
 Unzip it into its own folder. Keep `config.toml` in the same folder as the program.
 
 On Windows, open the folder and start `media-svc.exe`. Leave that window open while people are watching.
@@ -157,6 +159,26 @@ A series page is where you play an episode.
 ![Settings](docs/screenshots/09-settings.png)
 
 If the PIN is forgotten and the authenticator is gone too, the sign-in screen has **Factory reset**. Type `RESET` to confirm. That removes user accounts, PINs, authenticator connections, AniList connections, and local cache and database entries, then opens the first-run welcome page again. The install name and network address stay, so the same home address still opens Media-Svc.
+
+## If Media-Svc is already installed
+
+Keep the existing folder. It already has the program, `config.toml`, and the `data` folder. The AniList connection, PIN, and watch progress stay in that folder.
+
+1. Start Media-Svc if it is not already running, and open the same address you used before.
+2. Sign in.
+3. If a newer build is ready, the page shows **New update available**. Press **Update now**. You can also open Settings, press **Check for updates**, then **Install update**.
+4. Media-Svc downloads the new program, replaces the old program, and restarts. `config.toml` and `data` stay where they are.
+5. Open the same address again. If the page does not come back, start the program again.
+
+Leave the existing `config.toml` and `data` folder in place. A normal update replaces only the program.
+
+A Docker install uses the same **Update now** button. Media-Svc saves the new program in the Docker data volume and restarts. The saved list and `config.toml` stay. The first Docker build that includes this update support still needs:
+
+```bash
+docker compose -f deploy/docker-compose.yml up --build -d
+```
+
+After that, later builds can be installed from the page.
 
 ## Watch from other devices at home
 

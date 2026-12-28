@@ -29,11 +29,6 @@ pub async fn check(State(app): State<AppState>, headers: HeaderMap) -> Result<Js
 
 pub async fn install(State(app): State<AppState>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
     session::require_account(&app, &headers).await?;
-    if update::running_in_docker() {
-        return Err(ApiError::bad_request(
-            "This Media-Svc is running in Docker. Update the Docker image to get a newer build.",
-        ));
-    }
     let client = update::client().map_err(update_error)?;
     let build = update::latest_build(&client).await.map_err(update_error)?;
     if !update::update_available(&build) {
