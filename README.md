@@ -93,6 +93,17 @@ Windows may say that it protected your PC, because this test build is not signed
 
 ![Windows SmartScreen warning](docs/screenshots/00-smartscreen.png)
 
+Windows Defender can also quarantine `media-svc.exe` from a new unsigned release. That happened with `build-d3b4c01e8e8f`. Defender named it `Trojan:Win32/Bearfoos.A!ml`. The same Windows program was then scanned on VirusTotal, and no vendor flagged it. Each release page also has `SHA256SUMS`, so you can check that the file you downloaded matches the published hash.
+
+For `build-d3b4c01e8e8f`:
+
+- Windows program `media-svc-windows-amd64.exe`, also named `media-svc.exe` inside the zip: `e1448025c2f7f99189697820c7fbac7e50f8549bf330f8969d57de9e7e608f75`
+- `config.toml`: `2e8e91bf5436d1637d0976b3a7b8e729287b4bec03c90374773efe570f8775a2`
+- VirusTotal for the Windows program: [media-svc.exe scan](https://www.virustotal.com/gui/file/e1448025c2f7f99189697820c7fbac7e50f8549bf330f8969d57de9e7e608f75)
+- VirusTotal for `config.toml`: [config.toml scan](https://www.virustotal.com/gui/file/2e8e91bf5436d1637d0976b3a7b8e729287b4bec03c90374773efe570f8775a2)
+
+On Windows, open a terminal in the unzipped folder and run `Get-FileHash .\media-svc.exe -Algorithm SHA256`. The hash should match the Windows program line above, or the matching line in that release's `SHA256SUMS`. A later release has new hashes. Use the `SHA256SUMS` file from the release you downloaded.
+
 ## Run Media-Svc with Docker
 
 Docker keeps Media-Svc running in the background. Use this if you do not want to leave a Media-Svc window open. The release zip is not enough for Docker. Docker builds Media-Svc from the project files.
