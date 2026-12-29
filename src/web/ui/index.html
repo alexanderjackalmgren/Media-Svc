@@ -6,6 +6,7 @@
   <title>Media-Svc</title>
   <link rel="icon" href="data:,">
   <link rel="preload" href="/fonts/Inter.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/MPlusRounded.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/style.css">
   <script src="/hls.js"></script>
   <script src="/qrcode.js"></script>
@@ -54,13 +55,13 @@
       <img class="login-logo" src="/logo.png" alt="">
       <h2 id="setup-landing-title">Welcome to Media-Svc</h2>
       <p>Media-Svc is a small website for your home. Open it on a phone, TV, or computer on the same Wi-Fi, browse your anime list, play episodes, and keep watch progress in sync with AniList.</p>
-      <p class="muted">Setup takes a few minutes. You will name this install, connect AniList, choose an optional PIN, and set a few playback defaults.</p>
+      <p class="muted">Setup takes a few minutes. You will name this install, connect AniList, choose an optional PIN, set a few playback defaults, and then get the addresses for this install.</p>
       <div class="user-actions">
         <button id="setup-start" type="button" class="primary">Let's get started</button>
       </div>
     </section>
     <section id="wizard" class="panel" hidden>
-      <p class="section-label" id="wizard-step-label">Step 1 of 4</p>
+      <p class="section-label" id="wizard-step-label">Step 1 of 5</p>
       <h2 id="wizard-title">Identity and network</h2>
       <form id="wizard-network" class="wizard-panel">
         <label>Instance name <input id="setup-name" maxlength="48" autocomplete="off"></label>
@@ -184,6 +185,28 @@
           <button type="submit" class="primary">Finish setup</button>
         </div>
       </form>
+      <div id="wizard-done" class="wizard-panel" hidden>
+        <p class="muted">Setup is finished. Use one of these addresses on a phone, TV, or another computer.</p>
+        <div class="copy-row">
+          <span class="section-label">DNS name</span>
+          <div class="copy-field">
+            <code id="setup-done-lan-url"></code>
+            <button id="setup-copy-done-lan" type="button">Copy</button>
+          </div>
+          <p class="settings-note" id="setup-done-lan-fallback" hidden></p>
+        </div>
+        <div class="copy-row">
+          <span class="section-label">IP address</span>
+          <div class="copy-field">
+            <code id="setup-done-lan-ip"></code>
+            <button id="setup-copy-done-lan-ip" type="button">Copy</button>
+          </div>
+          <p class="settings-note">Use the IP address if the DNS name does not open.</p>
+        </div>
+        <div class="user-actions">
+          <button id="setup-done-open" type="button" class="primary">Open Media-Svc</button>
+        </div>
+      </div>
     </section>
     <section id="totp-setup" class="panel" hidden>
       <h2 id="totp-setup-title">Optional PIN recovery</h2>
@@ -326,6 +349,14 @@
         </label>
         <label class="remember-user"><input id="settings-tunnel" type="checkbox"> Play through Media-Svc</label>
         <p class="settings-note">This starts on. Media-Svc fetches the video and sends it here, so this browser only needs to reach Media-Svc. Works on the LAN and over Tailscale. Turn it off to load the video on this device instead.</p>
+        <label class="remember-user"><input id="settings-playback-countdown" type="checkbox" checked> Playback countdown</label>
+        <p class="settings-note">This starts on. The player waits before an episode starts.</p>
+        <label class="remember-user"><input id="settings-next-countdown" type="checkbox" checked> Next episode countdown</label>
+        <p class="settings-note">This starts on. After an episode finishes, the player waits before starting the next episode.</p>
+        <label>Countdown seconds
+          <input id="settings-countdown" type="number" min="1" max="59" step="1" value="5">
+        </label>
+        <p class="settings-note">When either countdown is on, this is how many seconds the player waits. The default is 5. You can set 1 to 59.</p>
       </section>
       <section class="settings-card">
         <p class="section-label">Account</p>
@@ -355,6 +386,14 @@
         <div class="user-actions">
           <button id="settings-check-update" type="button">Check for updates</button>
           <button id="settings-install-update" type="button" class="primary" hidden>Install update</button>
+        </div>
+        <label>Recent versions
+          <select id="settings-release"></select>
+        </label>
+        <p class="settings-note">The last 5 GitHub releases. Choose an earlier build to roll this install back.</p>
+        <div class="user-actions">
+          <button id="settings-install-release" type="button">Install selected version</button>
+          <label class="remember-user"><input id="settings-skip-update-nag" type="checkbox"> Do not nag me about updates</label>
         </div>
       </div>
       <details class="settings-advanced">
@@ -409,6 +448,19 @@
       <p id="player-sync" class="muted" hidden></p>
       <div id="stage" class="stage" hidden>
         <video id="video" playsinline></video>
+        <div id="play-blur" class="play-blur" hidden aria-hidden="true"></div>
+        <div id="play-countdown" class="play-countdown" hidden aria-live="polite">
+          <p id="play-countdown-label">Episode 01</p>
+          <div class="play-countdown-ring">
+            <svg viewBox="0 0 120 120" aria-hidden="true">
+              <circle class="track" cx="60" cy="60" r="54"></circle>
+              <circle id="play-countdown-progress" class="progress" cx="60" cy="60" r="54" pathLength="100"></circle>
+            </svg>
+            <strong id="play-countdown-value">5</strong>
+          </div>
+          <p id="play-countdown-hint">Starting soon</p>
+          <button id="play-countdown-now" class="play-countdown-now" type="button">Play now</button>
+        </div>
         <div id="caption-layer" class="caption-layer" aria-live="off"></div>
         <button id="skip-intro" class="skip-btn" type="button" hidden>Skip Intro</button>
         <button id="skip-outro" class="skip-btn" type="button" hidden>Skip Outro</button>
@@ -640,6 +692,12 @@
       <p id="empty" class="muted" hidden></p>
     </div>
   </main>
+  <footer class="site-footer">
+    <a class="github-pill" href="https://github.com/alexanderjackalmgren/Media-Svc" target="_blank" rel="noopener noreferrer">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+      <span>GitHub</span>
+    </a>
+  </footer>
 
   <dialog id="dialog" aria-labelledby="dialog-title">
     <h2 id="dialog-title"></h2>

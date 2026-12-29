@@ -45,6 +45,10 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0013_library_media_meta.sql"),
     include_str!("migrations/0014_oauth_pending.sql"),
     include_str!("migrations/0015_tunnel_default.sql"),
+    include_str!("migrations/0016_skip_update_nag.sql"),
+    include_str!("migrations/0017_countdown_secs.sql"),
+    include_str!("migrations/0018_playback_countdown.sql"),
+    include_str!("migrations/0019_next_episode_countdown.sql"),
 ];
 
 #[derive(Debug)]

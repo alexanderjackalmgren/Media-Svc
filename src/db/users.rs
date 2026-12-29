@@ -9,6 +9,10 @@ pub struct LocalUser {
     pub audio_lang: String,
     pub hide_adult: bool,
     pub tunnel_playback: bool,
+    pub skip_update_nag: bool,
+    pub countdown_secs: i64,
+    pub playback_countdown: bool,
+    pub next_episode_countdown: bool,
     pub sync_threshold: f64,
     pub welcome_seen: bool,
     pub anilist_user_id: Option<i64>,
@@ -34,15 +38,19 @@ fn map_user(r: &rusqlite::Row<'_>) -> Result<LocalUser> {
         audio_lang: r.get(3)?,
         hide_adult: r.get::<_, i64>(4)? != 0,
         tunnel_playback: r.get::<_, i64>(5)? != 0,
-        sync_threshold: r.get(6)?,
-        welcome_seen: r.get::<_, i64>(7)? != 0,
-        anilist_user_id: r.get(8)?,
-        pin_set: r.get::<_, i64>(9)? != 0,
-        totp_bound: r.get::<_, i64>(10)? != 0,
+        skip_update_nag: r.get::<_, i64>(6)? != 0,
+        countdown_secs: r.get(7)?,
+        playback_countdown: r.get::<_, i64>(8)? != 0,
+        next_episode_countdown: r.get::<_, i64>(9)? != 0,
+        sync_threshold: r.get(10)?,
+        welcome_seen: r.get::<_, i64>(11)? != 0,
+        anilist_user_id: r.get(12)?,
+        pin_set: r.get::<_, i64>(13)? != 0,
+        totp_bound: r.get::<_, i64>(14)? != 0,
     })
 }
 
-const USER_COLS: &str = "id, username, avatar, audio_lang, hide_adult, tunnel_playback, sync_threshold, welcome_seen, anilist_user_id, pin_set, (totp_secret IS NOT NULL AND totp_secret != '')";
+const USER_COLS: &str = "id, username, avatar, audio_lang, hide_adult, tunnel_playback, skip_update_nag, countdown_secs, playback_countdown, next_episode_countdown, sync_threshold, welcome_seen, anilist_user_id, pin_set, (totp_secret IS NOT NULL AND totp_secret != '')";
 
 pub fn list(c: &Connection) -> Result<Vec<UserSummary>> {
     let mut stmt = c.prepare(
@@ -184,6 +192,7 @@ pub fn update_prefs(
     hide_adult: Option<bool>,
     tunnel_playback: Option<bool>,
     sync_threshold: Option<f64>,
+    skip_update_nag: Option<bool>,
 ) -> Result<()> {
     if let Some(lang) = audio_lang {
         c.execute("UPDATE local_users SET audio_lang = ?2 WHERE id = ?1", params![id, lang])?;
@@ -197,6 +206,30 @@ pub fn update_prefs(
     if let Some(threshold) = sync_threshold {
         c.execute("UPDATE local_users SET sync_threshold = ?2 WHERE id = ?1", params![id, threshold])?;
     }
+    if let Some(skip) = skip_update_nag {
+        c.execute("UPDATE local_users SET skip_update_nag = ?2 WHERE id = ?1", params![id, skip as i64])?;
+    }
+    Ok(())
+}
+
+pub fn set_countdown_secs(c: &Connection, id: i64, secs: i64) -> Result<()> {
+    c.execute("UPDATE local_users SET countdown_secs = ?2 WHERE id = ?1", params![id, secs])?;
+    Ok(())
+}
+
+pub fn set_playback_countdown(c: &Connection, id: i64, enabled: bool) -> Result<()> {
+    c.execute(
+        "UPDATE local_users SET playback_countdown = ?2 WHERE id = ?1",
+        params![id, enabled as i64],
+    )?;
+    Ok(())
+}
+
+pub fn set_next_episode_countdown(c: &Connection, id: i64, enabled: bool) -> Result<()> {
+    c.execute(
+        "UPDATE local_users SET next_episode_countdown = ?2 WHERE id = ?1",
+        params![id, enabled as i64],
+    )?;
     Ok(())
 }
 
@@ -274,6 +307,10 @@ mod tests {
         assert_eq!(user.audio_lang, "sub");
         assert!(user.hide_adult);
         assert!(user.tunnel_playback);
+        assert!(!user.skip_update_nag);
+        assert_eq!(user.countdown_secs, 5);
+        assert!(user.playback_countdown);
+        assert!(user.next_episode_countdown);
         assert!(user.pin_set);
         crate::db::tokens::save(
             &c,
@@ -296,10 +333,17 @@ mod tests {
         assert_eq!(listed[0].username, "Jack");
         assert!(!listed[0].anilist_linked);
         assert_eq!(local_for_anilist(&c, 99).unwrap(), Some(user.id));
-        update_prefs(&c, user.id, Some("dub"), Some(false), Some(true), Some(0.8)).unwrap();
+        update_prefs(&c, user.id, Some("dub"), Some(false), Some(true), Some(0.8), Some(true)).unwrap();
+        set_countdown_secs(&c, user.id, 12).unwrap();
+        set_playback_countdown(&c, user.id, false).unwrap();
+        set_next_episode_countdown(&c, user.id, false).unwrap();
         let updated = get(&c, user.id).unwrap().unwrap();
         assert_eq!(updated.audio_lang, "dub");
         assert!(!updated.hide_adult);
         assert!(updated.tunnel_playback);
+        assert!(updated.skip_update_nag);
+        assert_eq!(updated.countdown_secs, 12);
+        assert!(!updated.playback_countdown);
+        assert!(!updated.next_episode_countdown);
     }
 }

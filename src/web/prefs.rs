@@ -25,6 +25,10 @@ pub struct PrefsBody {
     audio_lang: Option<String>,
     hide_adult: Option<bool>,
     tunnel_playback: Option<bool>,
+    skip_update_nag: Option<bool>,
+    countdown_secs: Option<i64>,
+    playback_countdown: Option<bool>,
+    next_episode_countdown: Option<bool>,
     sync_threshold: Option<f64>,
     avatar: Option<String>,
     pin: Option<String>,
@@ -46,6 +50,11 @@ pub async fn update(
     if let Some(threshold) = body.sync_threshold {
         if !(0.5..=0.95).contains(&threshold) {
             return Err(ApiError::bad_request("Auto-sync threshold must be between 50% and 95%."));
+        }
+    }
+    if let Some(secs) = body.countdown_secs {
+        if !(1..=59).contains(&secs) {
+            return Err(ApiError::bad_request("Countdown must be between 1 and 59 seconds."));
         }
     }
     let avatar = match body.avatar.as_deref() {
@@ -81,12 +90,25 @@ pub async fn update(
     let lang = body.audio_lang.clone();
     let hide = body.hide_adult;
     let tunnel = body.tunnel_playback;
+    let skip_nag = body.skip_update_nag;
+    let countdown = body.countdown_secs;
+    let playback_countdown = body.playback_countdown;
+    let next_episode_countdown = body.next_episode_countdown;
     let threshold = body.sync_threshold;
     app.db
         .call({
             let avatar = avatar.clone();
             move |c| {
-                users::update_prefs(c, user_id, lang.as_deref(), hide, tunnel, threshold)?;
+                users::update_prefs(c, user_id, lang.as_deref(), hide, tunnel, threshold, skip_nag)?;
+                if let Some(secs) = countdown {
+                    users::set_countdown_secs(c, user_id, secs)?;
+                }
+                if let Some(enabled) = playback_countdown {
+                    users::set_playback_countdown(c, user_id, enabled)?;
+                }
+                if let Some(enabled) = next_episode_countdown {
+                    users::set_next_episode_countdown(c, user_id, enabled)?;
+                }
                 if let Some(avatar) = avatar {
                     users::set_avatar(c, user_id, avatar.as_deref())?;
                 }

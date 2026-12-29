@@ -25,7 +25,19 @@ pub struct AvailableBuild {
 struct Release {
     tag_name: String,
     target_commitish: String,
+    #[serde(default)]
+    draft: bool,
+    #[serde(default)]
+    published_at: Option<String>,
     assets: Vec<ReleaseAsset>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ListedRelease {
+    pub tag: String,
+    pub commit: String,
+    pub published_at: Option<String>,
+    pub current: bool,
 }
 
 #[derive(Deserialize)]
@@ -142,10 +154,60 @@ pub fn client() -> Result<reqwest::Client, String> {
 }
 
 pub async fn latest_build(client: &reqwest::Client) -> Result<AvailableBuild, String> {
-    let want = asset_name().ok_or_else(|| {
-        "This device does not have a published Media-Svc build yet.".to_string()
-    })?;
-    let response = github(client, &format!("/repos/{REPO}/releases/latest"))
+    let release = fetch_release(client, &format!("/repos/{REPO}/releases/latest")).await?;
+    build_from_release(client, &release).await
+}
+
+pub async fn recent_releases(client: &reqwest::Client) -> Result<Vec<ListedRelease>, String> {
+    let response = github(client, &format!("/repos/{REPO}/releases?per_page=30"))
+        .send()
+        .await
+        .map_err(|_| "Could not load recent releases. Try again in a moment.".to_string())?;
+    if !response.status().is_success() {
+        tracing::warn!(status = %response.status(), "update source could not list releases");
+        return Err("Could not load recent releases. Try again in a moment.".into());
+    }
+    let releases: Vec<Release> = response
+        .json()
+        .await
+        .map_err(|_| "Could not load recent releases. Try again in a moment.".to_string())?;
+    Ok(select_recent_releases(releases, current_commit()))
+}
+
+fn select_recent_releases(releases: Vec<Release>, current: &str) -> Vec<ListedRelease> {
+    let mut listed: Vec<ListedRelease> = releases
+        .into_iter()
+        .filter(|release| !release.draft && valid_release_tag(&release.tag_name))
+        .map(|release| {
+            let commit = release_commit(&release);
+            ListedRelease {
+                current: same_commit(current, &commit),
+                tag: release.tag_name,
+                commit,
+                published_at: release.published_at,
+            }
+        })
+        .collect();
+    listed.sort_by(|left, right| right.published_at.cmp(&left.published_at));
+    listed.truncate(5);
+    listed
+}
+
+pub async fn build_for_tag(client: &reqwest::Client, tag: &str) -> Result<AvailableBuild, String> {
+    if !valid_release_tag(tag) {
+        return Err("That release name is not a Media-Svc build.".into());
+    }
+    let release = fetch_release(client, &format!("/repos/{REPO}/releases/tags/{tag}")).await?;
+    build_from_release(client, &release).await
+}
+
+pub fn valid_release_tag(tag: &str) -> bool {
+    tag.strip_prefix("build-")
+        .is_some_and(|sha| sha.len() == 12 && sha.bytes().all(|byte| byte.is_ascii_hexdigit()))
+}
+
+async fn fetch_release(client: &reqwest::Client, path: &str) -> Result<Release, String> {
+    let response = github(client, path)
         .send()
         .await
         .map_err(|_| "Could not check for updates. Try again in a moment.".to_string())?;
@@ -156,10 +218,16 @@ pub async fn latest_build(client: &reqwest::Client) -> Result<AvailableBuild, St
         tracing::warn!(status = %response.status(), "update source could not list releases");
         return Err("Could not check for updates. Try again in a moment.".into());
     }
-    let release: Release = response
+    response
         .json()
         .await
-        .map_err(|_| "Could not check for updates. Try again in a moment.".to_string())?;
+        .map_err(|_| "Could not check for updates. Try again in a moment.".to_string())
+}
+
+async fn build_from_release(client: &reqwest::Client, release: &Release) -> Result<AvailableBuild, String> {
+    let want = asset_name().ok_or_else(|| {
+        "This device does not have a published Media-Svc build yet.".to_string()
+    })?;
     let asset = release
         .assets
         .iter()
@@ -170,7 +238,7 @@ pub async fn latest_build(client: &reqwest::Client) -> Result<AvailableBuild, St
         None => None,
     };
     Ok(AvailableBuild {
-        commit: release_commit(&release),
+        commit: release_commit(release),
         download_url: asset.browser_download_url.clone(),
         sha256,
     })
@@ -382,6 +450,52 @@ mod tests {
             parse_checksum(text, "media-svc-windows-amd64.exe").as_deref(),
             Some("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
         );
+    }
+
+    #[test]
+    fn release_tags_are_build_commits() {
+        assert!(valid_release_tag("build-d3b4c01e8e8f"));
+        assert!(!valid_release_tag("latest"));
+        assert!(!valid_release_tag("build-not-a-commit"));
+        assert!(!valid_release_tag("build-d3b4c01e8e8"));
+    }
+
+    fn sample_release(tag: &str, published_at: &str, draft: bool) -> Release {
+        Release {
+            tag_name: tag.into(),
+            target_commitish: "main".into(),
+            draft,
+            published_at: Some(published_at.into()),
+            assets: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn recent_releases_are_the_newest_five_published_builds() {
+        let releases = vec![
+            sample_release("build-e4ec0f6d99a6", "2026-12-28T09:21:16Z", false),
+            sample_release("latest", "2026-12-29T18:00:00Z", false),
+            sample_release("build-e072b37c0e68", "2026-12-29T16:26:20Z", false),
+            sample_release("build-d3b4c01e8e8f", "2026-12-28T12:06:41Z", true),
+            sample_release("build-1790a938212b", "2026-12-28T12:03:00Z", false),
+            sample_release("build-5884523c0b24", "2026-12-28T09:29:19Z", false),
+            sample_release("build-979f534eb21b", "2026-12-28T00:09:49Z", false),
+            sample_release("build-e368361306fa", "2026-12-27T23:51:16Z", false),
+        ];
+        let listed = select_recent_releases(releases, "e072b37c0e68");
+        let tags: Vec<_> = listed.iter().map(|release| release.tag.as_str()).collect();
+        assert_eq!(
+            tags,
+            [
+                "build-e072b37c0e68",
+                "build-1790a938212b",
+                "build-5884523c0b24",
+                "build-e4ec0f6d99a6",
+                "build-979f534eb21b",
+            ]
+        );
+        assert!(listed[0].current);
+        assert!(!listed[1].current);
     }
 
     #[test]

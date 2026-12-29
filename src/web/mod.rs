@@ -104,7 +104,9 @@ pub fn router(state: AppState) -> Router {
         .route("/logo.png", get(logo_png))
         .route("/friend-icon.png", get(friend_icon_png))
         .route("/fonts/Inter.woff2", get(inter_font))
+        .route("/fonts/MPlusRounded.woff2", get(countdown_font))
         .route("/fonts/OFL.txt", get(|| asset("text/plain; charset=utf-8", include_str!("ui/fonts/OFL.txt"))))
+        .route("/fonts/OFL-MPlusRounded.txt", get(|| asset("text/plain; charset=utf-8", include_str!("ui/fonts/OFL-MPlusRounded.txt"))))
         .route("/healthz", get(healthz))
         .route("/api/users", get(session::list_users))
         .route("/api/login", post(session::login))
@@ -131,6 +133,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/restart", post(setup::restart))
         .route("/api/update", get(update::status))
         .route("/api/update/check", post(update::check))
+        .route("/api/update/releases", get(update::releases))
         .route("/api/update/install", post(update::install))
         .route("/api/factory-reset", post(setup::factory_reset))
         .route("/api/recover/anilist", get(setup::recover_status).post(setup::recover_anilist))
@@ -199,12 +202,20 @@ async fn friend_icon_png() -> impl IntoResponse {
 }
 
 async fn inter_font() -> impl IntoResponse {
+    woff2_font(include_bytes!("ui/fonts/Inter.woff2"))
+}
+
+async fn countdown_font() -> impl IntoResponse {
+    woff2_font(include_bytes!("ui/fonts/MPlusRounded.woff2"))
+}
+
+fn woff2_font(bytes: &'static [u8]) -> impl IntoResponse {
     (
         [
             (header::CONTENT_TYPE, "font/woff2"),
             (header::CONTENT_SECURITY_POLICY, ASSET_CSP),
         ],
-        include_bytes!("ui/fonts/Inter.woff2").as_slice(),
+        bytes,
     )
 }
 

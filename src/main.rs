@@ -106,6 +106,41 @@ fn firewall_port(config: &config::Config, explicit: Option<u16>) -> u16 {
     db::settings::port_for_config(saved_port, seen_bind.as_deref(), &config.server.bind_addr)
 }
 
+fn console_title(listen_host: &str, port: u16) -> String {
+    let ip = if mdns::lan_enabled(listen_host) {
+        mdns::lan_ipv4()
+            .map(|ip| ip.to_string())
+            .unwrap_or_else(|| "127.0.0.1".into())
+    } else if listen_host.is_empty() {
+        "127.0.0.1".into()
+    } else {
+        listen_host.to_string()
+    };
+    format!("http://{ip}:{port}")
+}
+
+fn set_console_title(title: &str) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        let wide: Vec<u16> = std::ffi::OsStr::new(title).encode_wide().chain(std::iter::once(0)).collect();
+        unsafe {
+            SetConsoleTitleW(wide.as_ptr());
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        print!("\x1b]0;{title}\x07");
+        let _ = std::io::Write::flush(&mut std::io::stdout());
+    }
+}
+
+#[cfg(windows)]
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn SetConsoleTitleW(title: *const u16) -> i32;
+}
+
 fn usage_error(message: &str) -> ExitCode {
     eprintln!("media-svc: {message}\n\n{USAGE}");
     ExitCode::from(2)
@@ -189,6 +224,7 @@ async fn run(args: Args) -> Result<(), String> {
     tokio::spawn(sync::run(state.clone()));
 
     let listener = bind_listener(addr).await?;
+    set_console_title(&console_title(&listen_host, listen_port));
     info!(%addr, data_dir = %data_dir.display(), "media-svc listening");
     if mdns::lan_enabled(&listen_host) {
         let port = listen_port;

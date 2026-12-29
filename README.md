@@ -184,6 +184,8 @@ A PIN is optional. If you set one, use 4 to 8 digits. **Remember me** appears af
 
 ![Defaults and finish](docs/screenshots/05-setup-finish.png)
 
+5. Setup then shows the DNS name and IP address for this install. Use those on a phone, TV, or another computer. Then open Media-Svc.
+
 After that, your library opens.
 
 ![Library](docs/screenshots/06-library.png)
@@ -197,6 +199,19 @@ A series page is where you play an episode.
 ![Series page](docs/screenshots/08-series.png)
 
 ![Settings](docs/screenshots/09-settings.png)
+
+Settings keeps the choices for the signed-in person.
+
+- **Hide 18+ / adult tags and results** keeps adult titles out of the library and Discover
+- **Default audio** chooses Sub or Dub
+- **Play through Media-Svc** starts on. Media-Svc fetches the episode and sends it to this browser. Turn it off to load the video on this device instead
+- **Playback countdown** starts on. After you choose an episode, the player waits before it starts
+- **Next episode countdown** starts on. After an episode finishes, the player waits before the next episode
+- **Countdown seconds** is how long that wait lasts when either countdown is on. The default is 5, and you can set 1 to 59. Press **Play now** on the countdown if you do not want to wait
+- **Recent versions** lists the last 5 GitHub releases. Choose an earlier build, then press **Install selected version** to roll this install back
+- **Do not nag me about updates** hides the update banner. You can still check and install from Settings
+
+Account covers the optional PIN, the authenticator app, and the AniList link. **Server / Advanced** shows this install's addresses, and has **Restart Media-Svc** and **Re-run setup wizard**.
 
 If the PIN is forgotten and the authenticator is gone too, the sign-in screen has **Factory reset**. Type `RESET` to confirm. That removes user accounts, PINs, authenticator connections, AniList connections, and local cache and database entries, then opens the first-run welcome page again. The install name and network address stay, so the same home address still opens Media-Svc.
 

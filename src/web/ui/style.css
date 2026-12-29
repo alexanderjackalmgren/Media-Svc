@@ -6,6 +6,14 @@
   font-display: swap;
 }
 
+@font-face {
+  font-family: "Rounded Mplus 1c";
+  src: url("/fonts/MPlusRounded.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
 :root {
   color-scheme: dark;
   --bg-canvas: #0b0d12;
@@ -36,9 +44,14 @@ html, body { min-height: 100%; }
 
 body {
   margin: 0;
+  padding-bottom: 76px;
   background: var(--bg-canvas);
   color: var(--text-primary);
   font: 15px/1.5 Inter, system-ui, -apple-system, sans-serif;
+}
+
+body:has(#player:not([hidden])) {
+  padding-bottom: 0;
 }
 
 button, .button, input, select, textarea {
@@ -99,6 +112,57 @@ code { overflow-wrap: anywhere; color: var(--text-secondary); }
   background: var(--bg-glass);
   border-bottom: 1px solid var(--border-subtle);
   backdrop-filter: blur(16px);
+}
+
+.site-footer {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 64px;
+  padding: 10px 22px;
+  background: var(--bg-glass);
+  border-top: 1px solid var(--border-subtle);
+  backdrop-filter: blur(16px);
+}
+
+body:has(#player:not([hidden])) .site-footer {
+  display: none;
+}
+
+.github-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 16px 0 12px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.04);
+  color: var(--text-primary);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+  transition: background var(--ease), color var(--ease);
+}
+
+.github-pill svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+
+.github-pill:hover {
+  background: var(--bg-surface-hover);
+  color: #fff;
+}
+
+.github-pill:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 3px;
 }
 
 .brand {
@@ -596,10 +660,12 @@ body.series-open #notice {
 
 .setup-steps { margin: 0; padding-left: 1.2rem; color: var(--text-secondary); }
 .settings-card input:not([type="checkbox"]),
-.settings-card select {
+.settings-card select,
+.settings-update select {
   width: 100%;
 }
-.settings-card input[type="checkbox"] {
+.settings-card input[type="checkbox"],
+.settings-update input[type="checkbox"] {
   width: auto;
   min-height: 0;
   padding: 0;
@@ -1556,6 +1622,109 @@ dialog::backdrop { background: rgb(0 0 0 / 0.62); }
 .relation-score { color: var(--score); }
 
 #player { display: grid; gap: 14px; }
+.play-blur {
+  position: absolute;
+  inset: 0;
+  z-index: 7;
+  background: rgba(8, 10, 14, 0.58);
+  backdrop-filter: blur(22px) saturate(1.08);
+  -webkit-backdrop-filter: blur(22px) saturate(1.08);
+}
+.stage.countdown-on {
+  overflow: hidden;
+}
+.stage.countdown-on video {
+  filter: blur(18px);
+  transform: scale(1.08);
+}
+.play-countdown {
+  position: absolute;
+  inset: 0;
+  z-index: 9;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 0.35rem;
+  padding: 1.5rem;
+  background: transparent;
+  color: #fff;
+  text-align: center;
+  pointer-events: none;
+  font-family: "Rounded Mplus 1c", Inter, sans-serif;
+}
+.play-countdown p {
+  color: #f8fafc;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.9), 0 0 16px rgb(0 0 0 / 0.7);
+}
+.play-countdown-now {
+  pointer-events: auto;
+  margin-top: 0.45rem;
+  min-height: 44px;
+  padding: 0.55rem 1.25rem;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--text-on-accent);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  box-shadow: 0 10px 28px rgb(0 0 0 / 0.35);
+}
+.play-countdown-now:hover { background: var(--accent-hover); }
+.play-countdown-now:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 3px;
+}
+.play-countdown-ring {
+  position: relative;
+  width: clamp(10.5rem, 30vw, 15rem);
+  height: clamp(10.5rem, 30vw, 15rem);
+  display: grid;
+  place-items: center;
+}
+.play-countdown-ring svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.7));
+}
+.play-countdown-ring circle {
+  fill: none;
+  stroke-width: 5.5;
+}
+.play-countdown-ring .track {
+  stroke: rgba(255, 255, 255, 0.48);
+}
+.play-countdown-ring .progress {
+  stroke: var(--accent);
+  stroke-linecap: round;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+}
+.play-countdown.running .play-countdown-ring .progress {
+  animation: countdown-ring var(--countdown-duration, 5s) linear forwards;
+}
+@keyframes countdown-ring {
+  from { stroke-dashoffset: 100; }
+  to { stroke-dashoffset: 0; }
+}
+.play-countdown strong {
+  color: var(--accent);
+  font-family: "Rounded Mplus 1c", Inter, sans-serif;
+  font-size: clamp(3.8rem, 12vw, 6.4rem);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  text-shadow: 0 1px 0 rgb(0 0 0 / 0.45), 0 2px 10px rgb(0 0 0 / 0.8), 0 8px 28px rgb(0 0 0 / 0.55);
+}
+@media (prefers-reduced-motion: reduce) {
+  .play-countdown.running .play-countdown-ring .progress {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+}
 .player-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .player-bar h2 { flex: 1 1 200px; }
 .episode-label { display: flex; align-items: center; gap: 8px; color: var(--text-secondary); font-size: 0.875rem; }
@@ -1825,6 +1994,7 @@ dialog::backdrop { background: rgb(0 0 0 / 0.62); }
 @media (max-width: 640px) {
   body { font-size: 14px; }
   .topbar { padding: 10px 14px; }
+  .site-footer { padding: 10px 14px; }
   .nav-pills button { min-height: 30px; padding: 0 10px; font-size: 0.82rem; }
   main, .series-shell { padding-left: 14px; padding-right: 14px; }
   .series-layout { grid-template-columns: 1fr; }

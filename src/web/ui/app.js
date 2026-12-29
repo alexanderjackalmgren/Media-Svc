@@ -92,6 +92,11 @@ let embedPosition = 0;
 let embedCompleted = false;
 let progressTimer = 0;
 let embedListener = null;
+let playSeq = 0;
+let countdownTimer = 0;
+let countdownResolve = null;
+let holdAutoplay = false;
+let episodeFinished = false;
 
 async function api(path, options) {
   const { response, body } = await request(path, options);
@@ -632,7 +637,7 @@ function open(e) {
     button.addEventListener("click", () => {
       $("dialog-episode").value = n;
       $("dialog").close();
-      play(e, n);
+      play(e, n, { countdown: true });
     });
     return button;
   }));
@@ -681,9 +686,17 @@ $("dialog-play").addEventListener("click", () => {
   const entry = selected;
   const episode = Number($("dialog-episode").value) || 1;
   $("dialog").close();
-  if (entry) play(entry, episode);
+  if (entry) play(entry, episode, { countdown: true });
+});
+$("play-countdown-now").addEventListener("click", () => {
+  if ($("play-countdown").hidden) return;
+  clearPlayCountdown();
 });
 $("player-back").addEventListener("click", async () => {
+  if (history.state?.play) {
+    history.back();
+    return;
+  }
   stopPlayer();
   library = await api("/api/library").catch(() => library);
   render();
@@ -743,13 +756,29 @@ $("player-episode").addEventListener("change", () => {
   if (playing) play(playing, episodeValue());
 });
 
-function leavePlayback() {
+function rememberPlaybackHistory(entry) {
+  const path = location.pathname.startsWith("/series/")
+    ? location.pathname
+    : `/series/${entry.anilist_id}`;
+  const state = { play: true, series: entry.anilist_id };
+  if (history.state?.play) history.replaceState(state, "", path);
+  else history.pushState(state, "", path);
+}
+
+function clearPlaybackHistory() {
+  if (!history.state?.play) return;
+  const series = history.state.series;
+  history.replaceState(series ? { series } : null, "", series ? `/series/${series}` : location.pathname);
+}
+
+function leavePlayback(keepHistory = false) {
   if ($("player").hidden) return;
   if (playMode === "hls") postProgress(false);
   if (playMode === "embed" && playing && !embedCompleted) postEmbedProgress(false);
   cleanupPlayback();
   playing = null;
   $("player").hidden = true;
+  if (!keepHistory) clearPlaybackHistory();
 }
 
 function stopPlayer() {
@@ -758,6 +787,9 @@ function stopPlayer() {
   cleanupPlayback();
   playing = null;
   $("player").hidden = true;
+  $("settings-view").hidden = true;
+  $("airing-view").hidden = true;
+  clearPlaybackHistory();
   if (seriesPage) {
     $("series-view").hidden = false;
     $("library-view").hidden = true;
@@ -768,7 +800,118 @@ function stopPlayer() {
   }
 }
 
+function clearPlayCountdown() {
+  if (countdownTimer) {
+    clearInterval(countdownTimer);
+    countdownTimer = 0;
+  }
+  holdAutoplay = false;
+  const overlay = $("play-countdown");
+  if (overlay) {
+    overlay.hidden = true;
+    overlay.classList.remove("running");
+  }
+  const blur = $("play-blur");
+  if (blur) blur.hidden = true;
+  $("stage")?.classList.remove("countdown-on");
+  const resolve = countdownResolve;
+  countdownResolve = null;
+  if (resolve) resolve();
+}
+
+function countdownSeconds() {
+  const secs = Number(me?.countdown_secs);
+  return Number.isInteger(secs) && secs >= 1 && secs <= 59 ? secs : 5;
+}
+
+function playbackCountdownOn() {
+  return me?.playback_countdown !== false;
+}
+
+function nextEpisodeCountdownOn() {
+  return me?.next_episode_countdown !== false;
+}
+
+function countdownSecondsEnabled() {
+  return playbackCountdownOn() || nextEpisodeCountdownOn();
+}
+
+function startPlayCountdown(episode, mode = "start") {
+  clearPlayCountdown();
+  holdAutoplay = true;
+  let left = countdownSeconds();
+  const next = mode === "next";
+  const label = String(episode).padStart(2, "0");
+  $("play-countdown-label").textContent = next ? "Playing next episode in" : `Episode ${label}`;
+  $("play-countdown-value").textContent = String(left);
+  $("play-countdown-hint").textContent = next ? `Episode ${label}` : "Starting soon";
+  $("embed").hidden = true;
+  $("video").hidden = false;
+  $("stage").hidden = false;
+  $("stage").classList.add("countdown-on");
+  $("play-blur").hidden = false;
+  const overlay = $("play-countdown");
+  overlay.style.setProperty("--countdown-duration", `${left}s`);
+  overlay.classList.remove("running");
+  overlay.hidden = false;
+  void overlay.offsetWidth;
+  overlay.classList.add("running");
+  return new Promise((resolve) => {
+    countdownResolve = resolve;
+    countdownTimer = setInterval(() => {
+      left -= 1;
+      if (left <= 0) {
+        clearPlayCountdown();
+        return;
+      }
+      $("play-countdown-value").textContent = String(left);
+    }, 1000);
+  });
+}
+
+function followingEpisode(entry, episode) {
+  const next = Number(episode) + 1;
+  if (!Number.isFinite(next) || next < 2) return null;
+  const series = seriesPage && seriesPage.anilist_id === entry?.anilist_id ? seriesPage : entry;
+  const aired = series?.next_airing_episode ? series.next_airing_episode - 1 : series?.episodes;
+  if (Number.isFinite(aired) && next > aired) return null;
+  return next;
+}
+
+async function finishEpisode() {
+  if (episodeFinished || !playing || $("player").hidden) return;
+  episodeFinished = true;
+  const entry = playing;
+  const episode = episodeValue();
+  const seq = playSeq;
+  const video = $("video");
+  video.onpause = null;
+  video.onended = null;
+  if (progressTimer) {
+    clearInterval(progressTimer);
+    progressTimer = 0;
+  }
+  video.pause();
+  if (playMode === "hls") await postProgress(true);
+  else if (playMode === "embed") await postEmbedProgress(true);
+  if (seq !== playSeq || playing !== entry || $("player").hidden) return;
+  const next = followingEpisode(entry, episode);
+  if (!next) return;
+  if (nextEpisodeCountdownOn()) {
+    await startPlayCountdown(next, "next");
+    if (seq !== playSeq || playing !== entry || $("player").hidden) return;
+  }
+  play(entry, next);
+}
+
+function requestAutoplay() {
+  if (holdAutoplay || $("player").hidden) return;
+  $("video").play().catch(() => {});
+}
+
 function cleanupPlayback() {
+  playSeq += 1;
+  clearPlayCountdown();
   if (progressTimer) {
     clearInterval(progressTimer);
     progressTimer = 0;
@@ -797,6 +940,7 @@ function cleanupPlayback() {
   $("player-diag-wrap").hidden = true;
   playMode = null;
   allowedOrigin = null;
+  episodeFinished = false;
 }
 
 function episodeValue() {
@@ -859,25 +1003,29 @@ function showOverride() {
   $("player-error").textContent = "";
 }
 
-async function play(entry, episode = episodeValue()) {
+async function play(entry, episode = episodeValue(), { countdown = false } = {}) {
   const resume = playing === entry;
   if (!resume && playing) {
     if (playMode === "hls") postProgress(false);
     if (playMode === "embed" && !embedCompleted) postEmbedProgress(false);
     cleanupPlayback();
   } else if (resume) {
-    if (playMode === "hls") postProgress(false);
-    if (playMode === "embed" && !embedCompleted) postEmbedProgress(false);
+    if (!episodeFinished) {
+      if (playMode === "hls") postProgress(false);
+      if (playMode === "embed" && !embedCompleted) postEmbedProgress(false);
+    }
     cleanupPlayback();
   }
+  const seq = ++playSeq;
+  clearPlayCountdown();
+  const countdownDone = countdown && playbackCountdownOn() ? startPlayCountdown(episode) : Promise.resolve();
   playing = entry;
   lastPosted = -1;
   lastEmbedPost = 0;
   embedPosition = 0;
   embedCompleted = false;
-  $("library-view").hidden = true;
-  $("series-view").hidden = true;
-  document.body.classList.remove("series-open");
+  episodeFinished = false;
+  hideAppViews();
   $("player").hidden = false;
   setAppNav(Boolean(library.account));
   $("player-title").textContent = titleOf(entry);
@@ -886,6 +1034,7 @@ async function play(entry, episode = episodeValue()) {
   $("player-episode").value = episode;
   if (entry.episodes) $("player-episode").max = entry.episodes;
   else $("player-episode").removeAttribute("max");
+  rememberPlaybackHistory(entry);
   setLang(lang);
 
   const query = new URLSearchParams({
@@ -894,19 +1043,31 @@ async function play(entry, episode = episodeValue()) {
     lang,
   });
   const { response, body } = await request(`/api/play?${query}`);
+  if (seq !== playSeq) return;
   if (response.status === 404 && body?.code === "SOURCE_NOT_FOUND") {
+    clearPlayCountdown();
     showOverride();
     return;
   }
   if (!response.ok) {
+    clearPlayCountdown();
     $("player-error").textContent = body?.message ?? `Playback lookup failed (${response.status}).`;
     return;
   }
 
   playMode = body.mode;
   allowedOrigin = body.allowed_origin;
-  if (body.mode === "embed") startEmbed(body);
-  else await startHls(entry, body, query);
+  if (body.mode === "embed") {
+    await countdownDone;
+    if (seq !== playSeq) return;
+    startEmbed(body);
+    return;
+  }
+  await startHls(entry, body, query);
+  if (seq !== playSeq) return;
+  await countdownDone;
+  if (seq !== playSeq) return;
+  requestAutoplay();
 }
 
 function embedOriginAllowed(origin, play) {
@@ -944,7 +1105,7 @@ function startEmbed(play) {
     } else if (kind === "complete" || kind === "ended" || kind === "finish") {
       if (embedCompleted) return;
       embedCompleted = true;
-      postEmbedProgress(true, embedPosition);
+      finishEpisode();
     }
   };
   window.addEventListener("message", embedListener);
@@ -959,6 +1120,7 @@ async function startHls(entry, play, query) {
     const diag = await api(`/api/stream/diag?${query}&provider=${encodeURIComponent(play.provider)}`);
     $("player-diag").textContent = JSON.stringify(diag, null, 2);
     if (!diag.ok) {
+      clearPlayCountdown();
       $("player-error").textContent = diag.message ?? "The proxy could not open this source.";
       $("player-diag-wrap").open = true;
       return;
@@ -975,7 +1137,7 @@ async function startHls(entry, play, query) {
         hls = new window.Hls({ enableWorker: false });
         hls.loadSource(manifest);
         hls.attachMedia(video);
-        hls.on(window.Hls.Events.MANIFEST_PARSED, () => video.play().catch(() => {}));
+        hls.on(window.Hls.Events.MANIFEST_PARSED, () => requestAutoplay());
         hls.on(window.Hls.Events.ERROR, (_event, data) => {
           if (!data.fatal) return;
           $("player-error").textContent = data.details
@@ -985,14 +1147,15 @@ async function startHls(entry, play, query) {
         });
       } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
         video.src = manifest;
-        video.play().catch(() => {});
+        requestAutoplay();
       } else {
+        clearPlayCountdown();
         $("player-error").textContent = "This browser cannot play HLS.";
         return;
       }
     } else {
       video.src = manifest;
-      video.play().catch(() => {});
+      requestAutoplay();
     }
     $("player-diag-wrap").open = false;
     const resume = entry.watch_state;
@@ -1002,9 +1165,10 @@ async function startHls(entry, play, query) {
       }, { once: true });
     }
     video.onpause = () => postProgress(false);
-    video.onended = () => postProgress(true);
+    video.onended = () => finishEpisode();
     progressTimer = setInterval(() => postProgress(false), 15000);
   } catch (e) {
+    clearPlayCountdown();
     $("player-error").textContent = e.message;
     $("player-diag").textContent = e.message;
   }
@@ -1112,6 +1276,7 @@ function playTarget(series) {
     title_english: series.title_english,
     title_romaji: series.title_romaji,
     episodes: series.episodes,
+    next_airing_episode: series.next_airing_episode,
     progress: series.progress ?? 0,
     watch_state: library.entries.find((e) => e.anilist_id === series.anilist_id)?.watch_state ?? null,
   };
@@ -1226,7 +1391,7 @@ function renderSeries() {
     button.classList.toggle("watched", n <= progress);
     button.classList.toggle("unwatched", n > progress);
     button.classList.toggle("next", n === next);
-    button.addEventListener("click", () => play(playTarget(series), n));
+    button.addEventListener("click", () => play(playTarget(series), n, { countdown: true }));
     return button;
   }));
   const synopsis = series.description || "No synopsis.";
@@ -1412,7 +1577,7 @@ $("series-synopsis-more").addEventListener("click", () => {
   $("series-synopsis-more").textContent = open ? "Show more" : "Show less";
 });
 $("series-watch").addEventListener("click", () => {
-  if (seriesPage) play(playTarget(seriesPage), Math.max((seriesPage.progress ?? 0) + 1, 1));
+  if (seriesPage) play(playTarget(seriesPage), Math.max((seriesPage.progress ?? 0) + 1, 1), { countdown: true });
 });
 $("series-plus").addEventListener("click", async () => {
   if (!seriesPage) return;
@@ -1441,6 +1606,9 @@ $("series-status").addEventListener("change", async () => {
   }
 });
 window.addEventListener("popstate", () => {
+  const leftPlayer = !$("player").hidden;
+  if (leftPlayer) leavePlayback(true);
+  $("settings-view").hidden = true;
   const match = location.pathname.match(/^\/series\/(\d+)$/);
   if (match) openSeries(Number(match[1]), false);
   else {
@@ -1458,6 +1626,12 @@ window.addEventListener("popstate", () => {
       $("library-view").hidden = false;
       render();
     }
+  }
+  if (leftPlayer) {
+    api("/api/library").then((next) => {
+      library = next;
+      render();
+    }).catch(() => {});
   }
 });
 
@@ -1742,12 +1916,13 @@ function showWizard(step = 1) {
 
 function renderWizard() {
   sessionStorage.setItem("media_svc_setup_step", String(wizardStep));
-  $("wizard-step-label").textContent = `Step ${wizardStep} of 4`;
+  $("wizard-step-label").textContent = `Step ${wizardStep} of 5`;
   $("wizard-network").hidden = wizardStep !== 1;
   $("wizard-anilist").hidden = wizardStep !== 2;
   $("wizard-security").hidden = wizardStep !== 3;
   $("wizard-finish").hidden = wizardStep !== 4;
-  const titles = ["Identity and network", "AniList app and account", "PIN and authenticator", "Defaults and finish"];
+  $("wizard-done").hidden = wizardStep !== 5;
+  const titles = ["Identity and network", "AniList app and account", "PIN and authenticator", "Defaults and finish", "Open on your network"];
   $("wizard-title").textContent = titles[wizardStep - 1];
   if (!setup) return;
   if (wizardStep === 1) {
@@ -1772,7 +1947,23 @@ function renderWizard() {
     wizardAuthError = "";
   }
   if (wizardStep === 3) renderSetupSecurity();
+  if (wizardStep === 5) renderSetupDone();
   syncRememberMe();
+}
+
+function renderSetupDone() {
+  const lan = !!setup?.allow_lan;
+  const port = Number(setup?.port) || 8080;
+  const host = lan ? (setup?.mdns_host || "") : "";
+  const shortHost = host.replace(/\.local$/i, "");
+  const urls = setup?.lan_urls || [];
+  $("setup-done-lan-url").textContent = lan
+    ? (host ? `http://${host}:${port}` : "DNS name unavailable")
+    : "Turn on network access to share a DNS name";
+  $("setup-done-lan-ip").textContent = lan ? (urls[1] || "IP address unavailable") : `http://127.0.0.1:${port}`;
+  showLanFallback("setup-done-lan-fallback", lan, shortHost, port);
+  $("setup-copy-done-lan").hidden = !lan || !host;
+  $("setup-copy-done-lan-ip").hidden = !lan || !urls[1];
 }
 
 function syncRememberMe() {
@@ -1872,6 +2063,11 @@ async function openSettings() {
   $("settings-hide-adult").checked = !!me?.hide_adult;
   $("settings-audio").value = me?.audio_lang || "sub";
   $("settings-tunnel").checked = !!me?.tunnel_playback;
+  $("settings-playback-countdown").checked = playbackCountdownOn();
+  $("settings-next-countdown").checked = nextEpisodeCountdownOn();
+  $("settings-countdown").value = String(countdownSeconds());
+  $("settings-countdown").disabled = !countdownSecondsEnabled();
+  $("settings-skip-update-nag").checked = !!me?.skip_update_nag;
   const linked = me?.anilist && !me.anilist.expired;
   $("settings-anilist").textContent = linked
     ? `Linked to AniList as ${me.anilist.username}.`
@@ -1893,6 +2089,44 @@ async function openSettings() {
   $("settings-error").textContent = "";
   renderSettingsNetwork(users);
   loadUpdateStatus();
+  loadReleaseChoices();
+}
+
+async function loadReleaseChoices() {
+  const select = $("settings-release");
+  const button = $("settings-install-release");
+  select.replaceChildren(el("option", { value: "", textContent: "Loading recent versions…" }));
+  button.disabled = true;
+  button.classList.remove("primary");
+  try {
+    const info = await api("/api/update/releases");
+    const releases = info.releases || [];
+    if (!releases.length) {
+      select.replaceChildren(el("option", { value: "", textContent: "No published versions found" }));
+      return;
+    }
+    select.replaceChildren(...releases.map((release) => {
+      const when = release.published_at ? new Date(release.published_at).toLocaleString() : "";
+      const label = `${release.tag}${release.current ? " (running)" : ""}${when ? ` · ${when}` : ""}`;
+      return el("option", { value: release.tag, textContent: label });
+    }));
+    const current = releases.find((release) => release.current);
+    if (current) select.value = current.tag;
+    syncInstallReleaseButton();
+  } catch (e) {
+    select.replaceChildren(el("option", { value: "", textContent: e.message }));
+    button.disabled = true;
+    button.classList.remove("primary");
+  }
+}
+
+function syncInstallReleaseButton() {
+  const select = $("settings-release");
+  const button = $("settings-install-release");
+  const current = [...select.options].find((option) => option.textContent.includes("(running)"));
+  const other = !!select.value && select.value !== current?.value;
+  button.disabled = !other;
+  button.classList.toggle("primary", other);
 }
 
 async function loadUpdateStatus() {
@@ -1912,7 +2146,7 @@ function renderUpdateStatus(info) {
 }
 
 function showUpdateBanner(visible) {
-  $("update-banner").hidden = !visible;
+  $("update-banner").hidden = !visible || !!me?.skip_update_nag;
 }
 
 async function checkForUpdateBanner() {
@@ -1963,13 +2197,18 @@ async function restartMediaSvc(statusId) {
   }
 }
 
-async function installUpdate(statusId) {
+async function installUpdate(statusId, tag) {
   const status = statusId ? $(statusId) : null;
-  if (status) status.textContent = "Downloading the update…";
+  if (status) status.textContent = tag ? "Installing the selected version…" : "Downloading the update…";
   $("update-now").disabled = true;
   $("settings-install-update").disabled = true;
+  $("settings-install-release").disabled = true;
   try {
-    const result = await api("/api/update/install", { method: "POST" });
+    const result = await api("/api/update/install", {
+      method: "POST",
+      headers: tag ? { "Content-Type": "application/json" } : undefined,
+      body: tag ? JSON.stringify({ tag }) : undefined,
+    });
     if (status) status.textContent = result.message || "Media-Svc is restarting.";
     $("update-banner").querySelector("p").textContent = result.message || "Media-Svc is restarting.";
     for (let attempt = 0; attempt < 30; attempt += 1) {
@@ -1991,6 +2230,7 @@ async function installUpdate(statusId) {
   } finally {
     $("update-now").disabled = false;
     $("settings-install-update").disabled = false;
+    syncInstallReleaseButton();
   }
 }
 
@@ -2239,10 +2479,13 @@ $("wizard-finish").addEventListener("submit", async (event) => {
       }),
     });
     const finished = await api("/api/setup/finish", { method: "POST" });
+    me = finished.account;
+    users = await api("/api/users");
+    setup = users;
+    sessionStorage.setItem("media_svc_setup_addresses", "1");
     sessionStorage.removeItem("media_svc_setup_started");
-    sessionStorage.removeItem("media_svc_setup_step");
     history.replaceState(null, "", "/");
-    showSplash(finished.account);
+    showWizard(5);
   } catch (e) {
     $("wizard-finish-error").textContent = e.message;
   }
@@ -2588,6 +2831,61 @@ $("settings-tunnel").addEventListener("change", async () => {
     $("settings-error").textContent = e.message;
   }
 });
+$("settings-playback-countdown").addEventListener("change", async () => {
+  $("settings-error").textContent = "";
+  try {
+    const saved = await api("/api/me", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ playback_countdown: $("settings-playback-countdown").checked }),
+    });
+    me = saved.account;
+    $("settings-playback-countdown").checked = playbackCountdownOn();
+    $("settings-countdown").disabled = !countdownSecondsEnabled();
+  } catch (e) {
+    $("settings-playback-countdown").checked = playbackCountdownOn();
+    $("settings-countdown").disabled = !countdownSecondsEnabled();
+    $("settings-error").textContent = e.message;
+  }
+});
+$("settings-next-countdown").addEventListener("change", async () => {
+  $("settings-error").textContent = "";
+  try {
+    const saved = await api("/api/me", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ next_episode_countdown: $("settings-next-countdown").checked }),
+    });
+    me = saved.account;
+    $("settings-next-countdown").checked = nextEpisodeCountdownOn();
+    $("settings-countdown").disabled = !countdownSecondsEnabled();
+  } catch (e) {
+    $("settings-next-countdown").checked = nextEpisodeCountdownOn();
+    $("settings-countdown").disabled = !countdownSecondsEnabled();
+    $("settings-error").textContent = e.message;
+  }
+});
+$("settings-countdown").addEventListener("change", async () => {
+  $("settings-error").textContent = "";
+  const secs = Number($("settings-countdown").value);
+  if (!Number.isInteger(secs) || secs < 1 || secs > 59) {
+    $("settings-countdown").value = String(countdownSeconds());
+    $("settings-error").textContent = "Countdown must be between 1 and 59 seconds.";
+    return;
+  }
+  try {
+    const saved = await api("/api/me", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ countdown_secs: secs }),
+    });
+    me = saved.account;
+    $("settings-countdown").value = String(countdownSeconds());
+  } catch (e) {
+    $("settings-countdown").value = String(countdownSeconds());
+    $("settings-error").textContent = e.message;
+  }
+});
 $("settings-audio").addEventListener("change", async () => {
   try {
     const saved = await api("/api/me", {
@@ -2648,6 +2946,35 @@ $("settings-check-update").addEventListener("click", async () => {
   }
 });
 $("settings-install-update").addEventListener("click", () => installUpdate("settings-update-status"));
+$("settings-release").addEventListener("change", () => {
+  syncInstallReleaseButton();
+});
+$("settings-skip-update-nag").addEventListener("change", async () => {
+  $("settings-error").textContent = "";
+  try {
+    const saved = await api("/api/me", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ skip_update_nag: $("settings-skip-update-nag").checked }),
+    });
+    me = saved.account;
+    $("settings-skip-update-nag").checked = !!me?.skip_update_nag;
+    if (me?.skip_update_nag) showUpdateBanner(false);
+    else checkForUpdateBanner();
+  } catch (e) {
+    $("settings-skip-update-nag").checked = !!me?.skip_update_nag;
+    $("settings-error").textContent = e.message;
+  }
+});
+$("settings-install-release").addEventListener("click", () => {
+  const tag = $("settings-release").value;
+  if (tag) installUpdate("settings-update-status", tag);
+});
+$("setup-done-open").addEventListener("click", () => {
+  sessionStorage.removeItem("media_svc_setup_addresses");
+  sessionStorage.removeItem("media_svc_setup_step");
+  showSplash(me);
+});
 $("update-now").addEventListener("click", () => installUpdate());
 $("setup-restart-now").addEventListener("click", () => restartMediaSvc("wizard-network-error"));
 $("settings-restart").addEventListener("click", () => restartMediaSvc("settings-error"));
@@ -2732,6 +3059,11 @@ async function start() {
       return;
     }
     if (location.search) history.replaceState(null, "", location.pathname === "/" ? "/" : location.pathname);
+    if (session.account && sessionStorage.getItem("media_svc_setup_addresses") === "1") {
+      setup = users;
+      showWizard(5);
+      return;
+    }
     if (!session.account && users.users.length === 1 && !users.users[0].pin_set && users.users[0].anilist_linked !== false && sessionStorage.getItem("media_svc_pick_user") !== "1") {
       const signed = await api("/api/login", {
         method: "POST",

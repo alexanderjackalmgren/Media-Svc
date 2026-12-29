@@ -233,7 +233,7 @@ pub async fn save_defaults(
     if let Some(account) = session::session_user(&app, &headers).await? {
         let user_id = account.local_id();
         app.db
-            .call(move |c| users::update_prefs(c, user_id, Some(lang), None, None, Some(threshold)))
+            .call(move |c| users::update_prefs(c, user_id, Some(lang), None, None, Some(threshold), None))
             .await?;
     }
     Ok(Json(setup_json(&app, &headers).await?))
